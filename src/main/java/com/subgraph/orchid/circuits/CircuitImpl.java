@@ -288,6 +288,11 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     /**
      * Why the circuit was destroyed, or null if it has not been.
      */
+    /* For tests */
+    CircuitIO getCircuitIO() {
+        return io;
+    }
+
     String getDestroyReason() {
         return (io == null) ? null : io.getDestroyReason();
     }

@@ -179,7 +179,8 @@ public class CircuitExtender {
     }
 
     public RelayCell createRelayCell(int command) {
-        return new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), 0, command, true);
+        // CircuitIO sends EXTEND2 as RELAY_EARLY
+        return new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), 0, command);
     }
 
     Router getFinalRouter() {

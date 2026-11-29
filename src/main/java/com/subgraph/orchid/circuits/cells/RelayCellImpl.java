@@ -70,6 +70,17 @@ public class RelayCellImpl extends CellImpl implements RelayCell {
 		return relayCommand;
 	}
 
+	/**
+	 * Send this cell as RELAY_EARLY rather than RELAY, or the reverse.  The
+	 * circuit decides when it sends the cell (see CircuitIO).
+	 */
+	public void setRelayEarly(boolean relayEarly) {
+		if(!isOutgoing) {
+			throw new TorException("Cannot change the command of a received cell");
+		}
+		setCommand(relayEarly ? Cell.RELAY_EARLY : Cell.RELAY);
+	}
+
 	public void setLength() {
 		putShortAt(LENGTH_OFFSET, (short) (cellBytesConsumed() - HEADER_SIZE));
 	}

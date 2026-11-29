@@ -62,6 +62,17 @@ public class CircuitIO implements DashboardRenderable {
      * bounded as well, as a second line of defence.
      */
     private final static int MAX_QUEUED_REPLIES = 8;
+
+    /*
+     * RELAY_EARLY (tor-spec, "Handling RELAY_EARLY cells").  A relay accepts
+     * EXTEND2 only in a RELAY_EARLY cell, and at most this many RELAY_EARLY
+     * cells on a circuit.  Like Tor, Orchid sends as RELAY_EARLY the first
+     * cells of a circuit that go beyond the first hop, whatever they are, and
+     * not only EXTEND2: a middle relay then sees the same pattern as for a
+     * Tor client.  Guarded by relaySendLock.
+     */
+    final static int MAX_RELAY_EARLY_CELLS = 8;
+    private int remainingRelayEarlyCells = MAX_RELAY_EARLY_CELLS;
     private final Object expectedRepliesLock = new Object();
     private final Map<Integer, Integer> expectedRelayReplies = new HashMap<Integer, Integer>();
     private boolean expectingCreated;
@@ -477,6 +488,7 @@ public class CircuitIO implements DashboardRenderable {
                     // another thread took the window first
                     continue;
                 }
+                chooseRelayEarly(cell, targetNode);
                 logRelayCell("Sending:     ", cell);
                 cell.setLength();
                 targetNode.updateForwardDigest(cell);
@@ -495,6 +507,34 @@ public class CircuitIO implements DashboardRenderable {
             } finally {
                 relaySendLock.unlock();
             }
+        }
+    }
+
+    /*
+     * Called with relaySendLock held, for each relay cell sent: RELAY_EARLY
+     * for EXTEND2, and for any cell beyond the first hop, while some are
+     * left.  An EXTEND2 when none are left would be refused by the relay.
+     */
+    private void chooseRelayEarly(RelayCell cell, CircuitNode targetNode) {
+        final boolean isExtend = cell.getRelayCommand() == RelayCell.RELAY_EXTEND2;
+        final boolean beyondFirstHop = targetNode.getPreviousNode() != null;
+        if(remainingRelayEarlyCells > 0 && (isExtend || beyondFirstHop)) {
+            cell.setRelayEarly(true);
+            remainingRelayEarlyCells--;
+        } else if(isExtend) {
+            throw new TorException("Cannot extend circuit "+ circuit +": no RELAY_EARLY cell left");
+        } else {
+            cell.setRelayEarly(false);
+        }
+    }
+
+    /* For tests */
+    int getRemainingRelayEarlyCells() {
+        relaySendLock.lock();
+        try {
+            return remainingRelayEarlyCells;
+        } finally {
+            relaySendLock.unlock();
         }
     }
 

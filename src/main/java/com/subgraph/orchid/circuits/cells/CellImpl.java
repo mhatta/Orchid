@@ -94,7 +94,7 @@ public class CellImpl implements Cell {
 	}
 
 	private final int circuitId;
-	private final int command;
+	private int command;
 	protected final ByteBuffer cellBuffer;
 
 	/* Variable length cell constructor (ie: VERSIONS cells only) */
@@ -131,6 +131,12 @@ public class CellImpl implements Cell {
 
 	public int getCommand() {
 		return command;
+	}
+
+	/* Change the command of a cell that has not been sent yet (RELAY / RELAY_EARLY). */
+	protected void setCommand(int command) {
+		this.command = command;
+		cellBuffer.put(CIRCID_LEN, (byte) command);
 	}
 
 	public void resetToPayload() {

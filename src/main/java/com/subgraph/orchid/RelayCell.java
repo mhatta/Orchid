@@ -65,5 +65,11 @@ public interface RelayCell extends Cell {
 	CircuitNode getCircuitNode();
 	ByteBuffer getPayloadBuffer();
 	void setLength();
+
+	/**
+	 * Send this (outgoing) cell as RELAY_EARLY rather than RELAY, or the
+	 * reverse.  Called by the circuit when the cell is sent.
+	 */
+	void setRelayEarly(boolean relayEarly);
 	void setDigest(byte[] digest);
 }

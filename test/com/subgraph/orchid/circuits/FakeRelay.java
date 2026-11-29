@@ -62,6 +62,8 @@ class FakeRelay implements Connection {
 		 */
 		CircuitNodeCryptoState state;
 		final List<RelayCell> received = Collections.synchronizedList(new ArrayList<RelayCell>());
+		/* The link command (RELAY or RELAY_EARLY) of each cell in received */
+		final List<Integer> receivedLinkCommands = Collections.synchronizedList(new ArrayList<Integer>());
 		List<Integer> extendLinkSpecifierTypes;
 
 		/* Flow control, as a relay does it */
@@ -69,6 +71,8 @@ class FakeRelay implements Connection {
 		int dataSent;
 		/* The tags of the SENDMEs the client owes for the DATA cells we sent */
 		final List<byte[]> sentDataTags = new ArrayList<byte[]>();
+		/* The tags of the SENDMEs we owe the client for the DATA cells received */
+		final List<byte[]> receivedDataTags = Collections.synchronizedList(new ArrayList<byte[]>());
 		/* How to answer every CIRCWINDOW_INCREMENT DATA cells received */
 		volatile boolean answerSendmes = true;
 		volatile int answerSendmeVersion = CircuitNodeImpl.SENDME_VERSION_AUTHENTICATED;
@@ -218,6 +222,7 @@ class FakeRelay implements Connection {
 	private void processRelay(Cell cell) {
 		for(int i = 0; i < hops.size() && hops.get(i).state != null; i++) {
 			if(hops.get(i).state.decryptBackwardCell(cell)) {
+				hops.get(i).receivedLinkCommands.add(cell.getCommand());
 				processRelayAtHop(i, RelayCellImpl.createFromCell(null, asRelayCommand(cell)));
 				return;
 			}
@@ -253,6 +258,9 @@ class FakeRelay implements Connection {
 	private void processData(int index) {
 		final Hop hop = hops.get(index);
 		hop.dataReceived++;
+		if(hop.dataReceived % CircuitNodeImpl.CIRCWINDOW_INCREMENT == 0) {
+			hop.receivedDataTags.add(CircuitNodeImpl.sendmeTag(hop.state.getBackwardDigestBytes()));
+		}
 		if(!hop.answerSendmes || hop.dataReceived % CircuitNodeImpl.CIRCWINDOW_INCREMENT != 0) {
 			return;
 		}
