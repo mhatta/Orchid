@@ -348,6 +348,14 @@ public interface TorConfig {
 	boolean getCongestionControl();
 	void setCongestionControl(boolean value);
 
+	/**
+	 * Whether to run the circuit padding machines of onion service
+	 * circuits with the middle relay (Tor's CircuitPadding, proposal 302),
+	 * unless the consensus turns them off.  On by default, as in Tor.
+	 */
+	boolean getCircuitPadding();
+	void setCircuitPadding(boolean value);
+
 	boolean getClientRejectInternalAddress();
 	void setClientRejectInternalAddress(boolean value);
 	

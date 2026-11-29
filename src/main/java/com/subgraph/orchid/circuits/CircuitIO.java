@@ -352,11 +352,19 @@ public class CircuitIO implements DashboardRenderable {
             break;
         case RelayCell.RELAY_DROP:
             /*
-             * Long-range padding.  Orchid negotiates no padding, so a relay
-             * that sends DROP cells is sending a signal that the client
-             * would otherwise swallow without trace (a DropMark attack).
+             * Long-range padding.  Only the relay side of a padding machine
+             * we negotiated may send it (CircuitPadding), and only so many:
+             * any other DROP cell is a signal that the client would
+             * otherwise swallow without trace (a DropMark attack).
              */
-            rejectCell(relayCell, "RELAY_DROP cell, but no padding was negotiated");
+            if(!circuit.getPadding().acceptDrop(relayCell.getCircuitNode())) {
+                rejectCell(relayCell, "RELAY_DROP cell, but no padding was negotiated with that hop");
+            }
+            break;
+        case RelayCell.RELAY_COMMAND_PADDING_NEGOTIATED:
+            if(!circuit.getPadding().processNegotiated(relayCell)) {
+                rejectCell(relayCell, "PADDING_NEGOTIATED for no padding machine of ours");
+            }
             break;
         default:
             /*

@@ -5,6 +5,7 @@ import com.subgraph.orchid.InternalCircuit;
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.circuits.CircuitNodeImpl;
+import com.subgraph.orchid.circuits.CircuitPadding;
 import com.subgraph.orchid.crypto.HSNtorKeyAgreement;
 import com.subgraph.orchid.crypto.TorRandom;
 import com.subgraph.orchid.logging.Logger;
@@ -41,6 +42,8 @@ public class HSV3RendezvousProcessor {
 			logger.info("Response received from ESTABLISH_RENDEZVOUS was not expected acknowledgement, relay command: "+ response.getRelayCommand());
 			return false;
 		} else {
+			// Make the circuit setup look like that of a general circuit to the middle relay's neighbours
+			CircuitPadding.startRendezvousPadding(circuit);
 			return true;
 		}
 	}

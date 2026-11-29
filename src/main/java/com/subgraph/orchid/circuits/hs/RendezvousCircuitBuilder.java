@@ -70,7 +70,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
 
         logger.debug("Sending INTRODUCE1 for "+ logServiceName());
         final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter);
-        introductionProcessor.markCircuitForClose();
+        introductionProcessor.markCircuitForClose(icResult);
         if(!icResult) {
             rendezvous.markForClose();
             return null;

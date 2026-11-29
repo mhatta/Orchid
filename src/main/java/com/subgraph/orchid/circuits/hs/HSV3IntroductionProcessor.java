@@ -6,6 +6,7 @@ import java.util.List;
 import com.subgraph.orchid.Circuit;
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Router;
+import com.subgraph.orchid.circuits.CircuitPadding;
 import com.subgraph.orchid.crypto.HSNtorKeyAgreement;
 import com.subgraph.orchid.logging.Logger;
 
@@ -53,6 +54,7 @@ public class HSV3IntroductionProcessor {
 	private final HiddenService hiddenService;
 	private final Circuit introductionCircuit;
 	private final HSV3IntroductionPoint introductionPoint;
+	private boolean paddingStarted;
 
 	HSV3IntroductionProcessor(HiddenService hiddenService, Circuit introductionCircuit, HSV3IntroductionPoint introductionPoint) {
 		this.hiddenService = hiddenService;
@@ -81,6 +83,8 @@ public class HSV3IntroductionProcessor {
 		}
 		introduceCell.putByteArray(body);
 		introductionCircuit.sendRelayCell(introduceCell);
+		// Make the rest of the circuit look like a download to the middle relay's neighbours
+		paddingStarted = CircuitPadding.startIntroductionPadding(introductionCircuit);
 
 		final RelayCell response = introductionCircuit.receiveRelayCell();
 		if(response == null) {
@@ -111,8 +115,22 @@ public class HSV3IntroductionProcessor {
 		}
 	}
 
-	void markCircuitForClose() {
+	/*
+	 * Close the introduction circuit, unless the padding machine runs on
+	 * it and the introduction succeeded: then, as in Tor, the circuit stays
+	 * open until the dirty circuits expire, so that it does not end as
+	 * quickly as introduction circuits do.
+	 */
+	void markCircuitForClose(boolean introduced) {
+		if(introduced && paddingStarted) {
+			return;
+		}
 		introductionCircuit.markForClose();
+	}
+
+	/* For tests */
+	boolean isPaddingStarted() {
+		return paddingStarted;
 	}
 
 	byte[] buildIntroduce1Body(HSNtorKeyAgreement kex, byte[] rendezvousCookie, Router rendezvousRouter) {

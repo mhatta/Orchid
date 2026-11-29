@@ -45,6 +45,7 @@ public class TorConfigImpl implements TorConfig {
         safeLogging = true;
         warnUnsafeSocks = true;
         congestionControl = true;
+        circuitPadding = true;
         clientRejectInternalAddress = true;
         handshakeV3Enabled = true;
         handshakeV2Enabled = true;
@@ -87,6 +88,7 @@ public class TorConfigImpl implements TorConfig {
     private boolean safeLogging;
     private volatile boolean warnUnsafeSocks;
     private volatile boolean congestionControl;
+    private volatile boolean circuitPadding;
     private boolean clientRejectInternalAddress;
     private boolean handshakeV3Enabled;
     private boolean handshakeV2Enabled;
@@ -451,6 +453,14 @@ public class TorConfigImpl implements TorConfig {
     }
 
     @Override
+    public boolean getCircuitPadding() {
+        return circuitPadding;
+    }
+
+    public void setCircuitPadding(boolean value) {
+        circuitPadding = value;
+    }
+
     public boolean getCongestionControl() {
         return congestionControl;
     }

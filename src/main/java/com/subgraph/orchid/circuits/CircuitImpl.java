@@ -65,6 +65,7 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     private final CircuitStatus status;
 
     private CircuitIO io;
+    private final CircuitPadding padding = new CircuitPadding(this);
 
     /*
      * A circuit built in advance and never used is closed after a random
@@ -297,6 +298,18 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
             return null;
         }
         return circuitManager.getCongestionControlParameters();
+    }
+
+    CircuitPadding getPadding() {
+        return padding;
+    }
+
+    /* Whether circuit padding may be negotiated: the configuration and the consensus allow it */
+    boolean isCircuitPaddingEnabled() {
+        if(circuitManager == null) {
+            return false;
+        }
+        return circuitManager.getConfig().getCircuitPadding() && !circuitManager.isCircuitPaddingDisabledByConsensus();
     }
 
     /* For tests */

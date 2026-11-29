@@ -27,6 +27,7 @@ import com.subgraph.orchid.CircuitManager;
 import com.subgraph.orchid.CircuitNode;
 import com.subgraph.orchid.Connection;
 import com.subgraph.orchid.ConnectionCache;
+import com.subgraph.orchid.ConsensusDocument;
 import com.subgraph.orchid.Directory;
 import com.subgraph.orchid.DirectoryCircuit;
 import com.subgraph.orchid.DormantListener;
@@ -83,6 +84,12 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 
 	CircuitPathChooser getPathChooser() {
 		return pathChooser;
+	}
+
+	/* The consensus parameter circpad_padding_disabled */
+	boolean isCircuitPaddingDisabledByConsensus() {
+		final ConsensusDocument consensus = directory.getCurrentConsensusDocument();
+		return consensus != null && consensus.getIntegerParameter("circpad_padding_disabled", 0, 0, 1) != 0;
 	}
 
 	/* The congestion control parameters of the current consensus (defaults without one) */
