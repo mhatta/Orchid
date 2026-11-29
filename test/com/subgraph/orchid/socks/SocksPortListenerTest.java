@@ -3,6 +3,7 @@ package com.subgraph.orchid.socks;
 import static org.easymock.EasyMock.createNiceMock;
 import static org.easymock.EasyMock.replay;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -160,6 +161,75 @@ public class SocksPortListenerTest {
 			assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 4000);
 		} finally {
 			s.close();
+		}
+	}
+
+	/*
+	 * The client's view of a connection refused while paused: reset, or
+	 * closed, with nothing read.  The reset may come so soon that the
+	 * connect itself fails.
+	 */
+	private void assertRefused() throws IOException {
+		final Socket s = new Socket();
+		try {
+			s.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 2000);
+			s.setSoTimeout(5000);
+			final OutputStream out = s.getOutputStream();
+			out.write(new byte[] { 5, 1, 0 });
+			out.flush();
+			assertEquals(-1, s.getInputStream().read());
+		} catch(java.net.SocketException expected) {
+			assertFalse(expected instanceof java.net.ConnectException);
+		} finally {
+			s.close();
+		}
+	}
+
+	@Test(timeout = 20000)
+	public void testPausedPortRefusesAndResumes() throws IOException {
+		listener.addListeningPort(port);
+		assertFalse(listener.isPaused());
+		listener.setPaused(true);
+		assertTrue(listener.isPaused());
+		// The port is still bound: the connection is accepted, then reset
+		assertRefused();
+		try {
+			new ServerSocket(port, 50, InetAddress.getLoopbackAddress()).close();
+			fail("another program could take the paused port");
+		} catch(IOException expected) {
+		}
+
+		listener.setPaused(false);
+		final Socket s = connectLoopback();
+		try {
+			// SOCKS 5 greeting, no authentication: the listener answers again
+			s.getOutputStream().write(new byte[] { 5, 1, 0 });
+			s.getOutputStream().flush();
+			assertEquals(5, s.getInputStream().read());
+		} finally {
+			s.close();
+		}
+	}
+
+	@Test(timeout = 20000)
+	public void testPausedCallerSocketRefuses() throws IOException {
+		final ServerSocket own = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
+		try {
+			listener.addListeningSocket(own);
+			listener.setPaused(true);
+			assertRefused();
+			listener.setPaused(false);
+			final Socket s = connectLoopback();
+			try {
+				s.getOutputStream().write(new byte[] { 5, 1, 0 });
+				s.getOutputStream().flush();
+				assertEquals(5, s.getInputStream().read());
+			} finally {
+				s.close();
+			}
+		} finally {
+			listener.stop();
+			own.close();
 		}
 	}
 }

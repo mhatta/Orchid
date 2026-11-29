@@ -49,5 +49,28 @@ public interface SocksPortListener {
 		return ProxyStatistics.empty();
 	}
 
+	/**
+	 * Pause or resume the ports.  While paused they stay bound but refuse
+	 * every new connection at once (with a TCP reset, without reading
+	 * anything): an application set up to use the proxy fails instead of
+	 * waiting, and no other program can take the port and receive what it
+	 * sends to the proxy.  Connections accepted before go on.  The default
+	 * implementation throws UnsupportedOperationException.
+	 *
+	 * @since 2.10.0
+	 */
+	default void setPaused(boolean paused) {
+		throw new UnsupportedOperationException("setPaused");
+	}
+
+	/**
+	 * Whether the ports are paused: see {@link #setPaused(boolean)}.
+	 *
+	 * @since 2.10.0
+	 */
+	default boolean isPaused() {
+		return false;
+	}
+
 	void stop();
 }

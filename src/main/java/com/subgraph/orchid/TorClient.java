@@ -384,6 +384,28 @@ public class TorClient {
     }
 
     /**
+     * Pause or resume the SOCKS and HTTP tunnel ports, without stopping
+     * the client: while paused they stay bound and refuse every new
+     * connection with a TCP reset, so that the applications set up to use
+     * the proxy fail at once, and no other program can take the ports and
+     * receive what they send.  Connections accepted before go on.
+     *
+     * @since 2.10.0
+     */
+    public void setProxyPaused(boolean paused) {
+        socksListener.setPaused(paused);
+    }
+
+    /**
+     * Whether the ports are paused: see {@link #setProxyPaused(boolean)}.
+     *
+     * @since 2.10.0
+     */
+    public boolean isProxyPaused() {
+        return socksListener.isPaused();
+    }
+
+    /**
      * As {@link #enableSocksListener(ServerSocket)}, for HTTP CONNECT
      * clients: see {@link #enableHttpTunnelListener(int)}.
      *

@@ -73,6 +73,7 @@ public class SocksPortListenerImpl implements SocksPortListener {
     private final CircuitManager circuitManager;
     private final ExecutorService executor;
     private boolean isStopped;
+    private volatile boolean isPaused;
 
     public SocksPortListenerImpl(TorConfig config, CircuitManager circuitManager) {
         this.config = config;
@@ -251,7 +252,34 @@ public class SocksPortListenerImpl implements SocksPortListener {
         };
     }
 
+    @Override
+    public void setPaused(boolean paused) {
+        if(paused != isPaused) {
+            logger.debug(paused ? "Pausing the proxy ports: new connections are refused" : "Resuming the proxy ports");
+        }
+        isPaused = paused;
+    }
+
+    @Override
+    public boolean isPaused() {
+        return isPaused;
+    }
+
+    /* While paused: reset the connection, without reading what the client sends */
+    static void refuse(Socket s) {
+        try {
+            s.setSoLinger(true, 0);
+        } catch (IOException e) {
+            // closed anyway
+        }
+        closeQuietly(s);
+    }
+
     private void acceptClient(Socket s, boolean httpTunnel) {
+        if(isPaused) {
+            refuse(s);
+            return;
+        }
         if(!clientSlots.tryAcquire()) {
             logger.warn("Too many SOCKS clients (limit "+ MAX_CONCURRENT_CLIENTS +"), refusing a connection");
             closeQuietly(s);
