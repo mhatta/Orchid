@@ -117,8 +117,11 @@ public class CircuitBuildTask implements Runnable {
         creationRequest.firstHopCreated(firstRouter);
         creationRequest.nodeAdded(firstNode);
 
-        for(int i = 1; i < creationRequest.getPathLength(); i++) {
-            final CircuitNode extendedNode = extender.extendTo(creationRequest.getPathElement(i));
+        final int length = creationRequest.getPathLength();
+        final boolean exitCircuit = circuit instanceof ExitCircuitImpl;
+        for(int i = 1; i < length; i++) {
+            final boolean exitHop = exitCircuit && i == length - 1;
+            final CircuitNode extendedNode = extender.extendTo(creationRequest.getPathElement(i), exitHop);
             creationRequest.nodeAdded(extendedNode);
         }
         if(!creationRequest.circuitBuiltForUse(firstRouter)) {

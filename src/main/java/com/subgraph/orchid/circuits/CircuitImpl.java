@@ -288,6 +288,17 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     /**
      * Why the circuit was destroyed, or null if it has not been.
      */
+    /*
+     * The consensus parameters of congestion control, or null if it is not
+     * to be used: turned off in the configuration, or no circuit manager.
+     */
+    CongestionControlParameters getCongestionControlParameters() {
+        if(circuitManager == null || !circuitManager.getConfig().getCongestionControl()) {
+            return null;
+        }
+        return circuitManager.getCongestionControlParameters();
+    }
+
     /* For tests */
     CircuitIO getCircuitIO() {
         return io;

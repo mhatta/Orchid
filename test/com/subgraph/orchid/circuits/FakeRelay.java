@@ -26,12 +26,15 @@ import com.subgraph.orchid.circuits.cells.CellImpl;
 import com.subgraph.orchid.circuits.cells.RelayCellImpl;
 import com.subgraph.orchid.circuits.hs.LinkSpecifier;
 import com.subgraph.orchid.crypto.Curve25519;
+import com.subgraph.orchid.crypto.NTorV3Server;
 import com.subgraph.orchid.crypto.TorKeyDerivation;
 import com.subgraph.orchid.crypto.TorMessageDigest;
+import com.subgraph.orchid.crypto.TorNTorV3KeyAgreement;
 import com.subgraph.orchid.crypto.TorRFC5869KeyDerivation;
 import com.subgraph.orchid.crypto.TorRandom;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.IPv4Address;
+import com.subgraph.orchid.data.ProtocolVersions;
 
 /**
  * The relay side of a circuit, for tests: a chain of simulated relays behind
@@ -75,6 +78,19 @@ class FakeRelay implements Connection {
 		final List<byte[]> receivedDataTags = Collections.synchronizedList(new ArrayList<byte[]>());
 		/* How to answer every CIRCWINDOW_INCREMENT DATA cells received */
 		volatile boolean answerSendmes = true;
+
+		/* ntor-v3 and congestion control */
+		volatile String protocols = "Cons=1-2 Desc=1-2 FlowCtrl=1-2 Link=4-5 Padding=2 Relay=1-4";
+		/* SENDME_INC to answer a request for congestion control with, or 0 not to turn it on */
+		volatile int ccSendmeInc = 31;
+		volatile int handshakeType;
+		volatile boolean congestionControl;
+		/* Stream flow control cells received, by command */
+		final List<Integer> flowControlCells = Collections.synchronizedList(new ArrayList<Integer>());
+
+		int sendmeIncrement() {
+			return congestionControl ? ccSendmeInc : CircuitNodeImpl.CIRCWINDOW_INCREMENT;
+		}
 		volatile int answerSendmeVersion = CircuitNodeImpl.SENDME_VERSION_AUTHENTICATED;
 		volatile boolean corruptSendmeTag;
 
@@ -94,6 +110,11 @@ class FakeRelay implements Connection {
 			expect(r.getEd25519Identity()).andStubReturn(ed25519Identity);
 			expect(r.getAddress()).andStubReturn(new IPv4Address(0x7F000001));
 			expect(r.getOnionPort()).andStubReturn(9001);
+			expect(r.getProtocols()).andStubAnswer(new org.easymock.IAnswer<ProtocolVersions>() {
+				public ProtocolVersions answer() {
+					return ProtocolVersions.parse(protocols);
+				}
+			});
 			replay(r);
 			this.router = r;
 		}
@@ -248,6 +269,8 @@ class FakeRelay implements Connection {
 			processExtend2(index, cell);
 		} else if(cell.getRelayCommand() == RelayCell.RELAY_DATA) {
 			processData(index);
+		} else if(cell.getRelayCommand() == RelayCell.RELAY_COMMAND_XON || cell.getRelayCommand() == RelayCell.RELAY_COMMAND_XOFF) {
+			hop.flowControlCells.add(cell.getRelayCommand());
 		}
 	}
 
@@ -258,10 +281,11 @@ class FakeRelay implements Connection {
 	private void processData(int index) {
 		final Hop hop = hops.get(index);
 		hop.dataReceived++;
-		if(hop.dataReceived % CircuitNodeImpl.CIRCWINDOW_INCREMENT == 0) {
+		final int increment = hop.sendmeIncrement();
+		if(hop.dataReceived % increment == 0) {
 			hop.receivedDataTags.add(CircuitNodeImpl.sendmeTag(hop.state.getBackwardDigestBytes()));
 		}
-		if(!hop.answerSendmes || hop.dataReceived % CircuitNodeImpl.CIRCWINDOW_INCREMENT != 0) {
+		if(!hop.answerSendmes || hop.dataReceived % increment != 0) {
 			return;
 		}
 		if(hop.answerSendmeVersion == 0) {
@@ -300,13 +324,19 @@ class FakeRelay implements Connection {
 			}
 		}
 		next.extendLinkSpecifierTypes = types;
-		if(cell.getShort() != CircuitExtender.HANDSHAKE_TYPE_NTOR) {
-			throw new IllegalStateException("Unexpected EXTEND2 handshake type");
-		}
+		final int type = cell.getShort();
+		next.handshakeType = type;
 		final byte[] onionskin = new byte[cell.getShort()];
 		cell.getByteArray(onionskin);
 		final byte[] km = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
-		final byte[] reply = ntorServer(next, onionskin, km);
+		final byte[] reply;
+		if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR) {
+			reply = ntorServer(next, onionskin, km);
+		} else if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR_V3) {
+			reply = ntorV3Server(next, onionskin, km);
+		} else {
+			throw new IllegalStateException("Unexpected EXTEND2 handshake type "+ type);
+		}
 		next.state = relaySideState(km);
 
 		final ByteBuffer bb = ByteBuffer.allocate(2 + reply.length);
@@ -330,7 +360,7 @@ class FakeRelay implements Connection {
 		if(relayCommand == RelayCell.RELAY_DATA) {
 			final Hop hop = hops.get(index);
 			hop.dataSent++;
-			if(hop.dataSent % CircuitNodeImpl.CIRCWINDOW_INCREMENT == 0) {
+			if(hop.dataSent % hop.sendmeIncrement() == 0) {
 				hop.sentDataTags.add(CircuitNodeImpl.sendmeTag(state.getForwardDigestBytes()));
 			}
 		}
@@ -364,6 +394,30 @@ class FakeRelay implements Connection {
 
 		new TorRFC5869KeyDerivation(keySeed).deriveKeys(keyMaterialOut, new byte[TorMessageDigest.TOR_DIGEST_SIZE]);
 		return concat(y, auth);
+	}
+
+	/* The ntor-v3 handshake, relay side, answering a request for congestion control */
+	static byte[] ntorV3Server(Hop hop, byte[] onionskin, byte[] keyMaterialOut) {
+		// Decrypt the client's message first, with an empty reply, to see what it asks for
+		final byte[] y = clamp(new TorRandom().getBytes(32));
+		final NTorV3Server probe = NTorV3Server.respond(hop.ntorSecret, hop.ntorPublic, hop.ed25519Identity,
+				TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, onionskin, y, new byte[] { 0 }, keyMaterialOut.length);
+		if(probe == null) {
+			throw new IllegalStateException("ntor-v3 onionskin is not addressed to "+ hop.nickname);
+		}
+		final boolean asked = CircuitExtensions.parse(probe.clientMessage).containsKey(CircuitExtensions.CC_FIELD_REQUEST);
+		final byte[] serverMessage;
+		if(asked && hop.ccSendmeInc > 0) {
+			hop.congestionControl = true;
+			serverMessage = CircuitExtensions.encode(new int[] { CircuitExtensions.CC_FIELD_RESPONSE },
+					new byte[][] { new byte[] { (byte) hop.ccSendmeInc } });
+		} else {
+			serverMessage = new byte[] { 0 };
+		}
+		final NTorV3Server s = NTorV3Server.respond(hop.ntorSecret, hop.ntorPublic, hop.ed25519Identity,
+				TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, onionskin, y, serverMessage, keyMaterialOut.length);
+		System.arraycopy(s.keyMaterial, 0, keyMaterialOut, 0, keyMaterialOut.length);
+		return s.reply;
 	}
 
 	/* Df | Db | Kf | Kb as seen by the client becomes Db | Df | Kb | Kf */

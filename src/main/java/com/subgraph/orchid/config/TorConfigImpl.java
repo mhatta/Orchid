@@ -44,6 +44,7 @@ public class TorConfigImpl implements TorConfig {
         socksListenAddress = "127.0.0.1";
         safeLogging = true;
         warnUnsafeSocks = true;
+        congestionControl = true;
         clientRejectInternalAddress = true;
         handshakeV3Enabled = true;
         handshakeV2Enabled = true;
@@ -85,6 +86,7 @@ public class TorConfigImpl implements TorConfig {
     private volatile boolean connectionPadding = true;
     private boolean safeLogging;
     private volatile boolean warnUnsafeSocks;
+    private volatile boolean congestionControl;
     private boolean clientRejectInternalAddress;
     private boolean handshakeV3Enabled;
     private boolean handshakeV2Enabled;
@@ -449,6 +451,14 @@ public class TorConfigImpl implements TorConfig {
     }
 
     @Override
+    public boolean getCongestionControl() {
+        return congestionControl;
+    }
+
+    public void setCongestionControl(boolean value) {
+        congestionControl = value;
+    }
+
     public boolean getWarnUnsafeSocks() {
         return warnUnsafeSocks;
     }

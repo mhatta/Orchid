@@ -337,6 +337,17 @@ public interface TorConfig {
 	boolean getWarnUnsafeSocks();
 	void setWarnUnsafeSocks(boolean value);
 
+	/**
+	 * Whether to use congestion control (proposal 324) on exit circuits
+	 * when the consensus turns it on and the exit supports it: the
+	 * circuit's window then follows the measured round trip time instead
+	 * of being fixed at 1000 cells, and streams use XON/XOFF instead of
+	 * stream SENDMEs.  On by default, as in Tor, which does not let it be
+	 * turned off; turn it off only to compare.
+	 */
+	boolean getCongestionControl();
+	void setCongestionControl(boolean value);
+
 	boolean getClientRejectInternalAddress();
 	void setClientRejectInternalAddress(boolean value);
 	

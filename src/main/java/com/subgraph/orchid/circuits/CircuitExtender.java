@@ -11,6 +11,7 @@ import com.subgraph.orchid.crypto.TorCreateFastKeyAgreement;
 import com.subgraph.orchid.crypto.TorKeyAgreement;
 import com.subgraph.orchid.crypto.TorMessageDigest;
 import com.subgraph.orchid.crypto.TorNTorKeyAgreement;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.logging.Logger;
 
 /**
@@ -28,11 +29,20 @@ public class CircuitExtender {
 
     /** The handshake type of ntor in CREATE2 and EXTEND2 cells. */
     final static int HANDSHAKE_TYPE_NTOR = 0x0002;
+    /** The handshake type of ntor-v3 (proposal 332). */
+    final static int HANDSHAKE_TYPE_NTOR_V3 = 0x0003;
 
     private final CircuitImpl circuit;
+    /* For tests: the consensus parameters to use instead of the circuit manager's */
+    private CongestionControlParameters congestionControlOverride;
 
     CircuitExtender(CircuitImpl circuit) {
         this.circuit = circuit;
+    }
+
+    /* For tests */
+    void setCongestionControlParameters(CongestionControlParameters params) {
+        this.congestionControlOverride = params;
     }
 
     /**
@@ -104,14 +114,46 @@ public class CircuitExtender {
     }
 
     CircuitNode extendTo(Router targetRouter) {
+        return extendTo(targetRouter, false);
+    }
+
+    /**
+     * Extend the circuit to <code>targetRouter</code>.
+     *
+     * @param exitHop Whether this hop is the exit of a circuit for the
+     *        applications' streams.  Like Tor, Orchid asks only that hop
+     *        for congestion control, when the consensus turns it on and
+     *        the relay supports it (Relay=4 for ntor-v3 and FlowCtrl=2).
+     */
+    CircuitNode extendTo(Router targetRouter, boolean exitHop) {
         if(circuit.getCircuitLength() == 0) {
             throw new TorException("Cannot EXTEND an empty circuit");
         }
         if(targetRouter.getNTorOnionKey() == null) {
             throw new TorException("Cannot extend to "+ targetRouter.getNickname() + ": no ntor onion key known");
         }
-        final NTorCircuitExtender nce = new NTorCircuitExtender(this, targetRouter);
+        final CongestionControlParameters cc = exitHop ? congestionControlFor(targetRouter) : null;
+        final NTorCircuitExtender nce = new NTorCircuitExtender(this, targetRouter, cc);
         return nce.extendTo();
+    }
+
+    /* The parameters to ask targetRouter for congestion control with, or null not to */
+    private CongestionControlParameters congestionControlFor(Router targetRouter) {
+        final CongestionControlParameters params = (congestionControlOverride != null)
+                ? congestionControlOverride : circuit.getCongestionControlParameters();
+        if(params == null || !params.isVegasEnabled()) {
+            return null;
+        }
+        if(targetRouter.getEd25519Identity() == null) {
+            return null;
+        }
+        final ProtocolVersions protocols = targetRouter.getProtocols();
+        if(protocols == null
+                || !protocols.supports(ProtocolVersions.RELAY, ProtocolVersions.RELAY_NTOR_V3)
+                || !protocols.supports(ProtocolVersions.FLOW_CTRL, ProtocolVersions.FLOW_CTRL_CC)) {
+            return null;
+        }
+        return params;
     }
 
     /*

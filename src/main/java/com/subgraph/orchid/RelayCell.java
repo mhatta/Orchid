@@ -41,6 +41,14 @@ public interface RelayCell extends Cell {
     final static int RELAY_COMMAND_RENDEZVOUS_ESTABLISHED = 39;
     final static int RELAY_COMMAND_INTRODUCE_ACK = 40;
 
+    /* Circuit padding (proposal 254) */
+    final static int RELAY_COMMAND_PADDING_NEGOTIATE = 41;
+    final static int RELAY_COMMAND_PADDING_NEGOTIATED = 42;
+
+    /* Stream flow control with congestion control (proposal 324, section 4) */
+    final static int RELAY_COMMAND_XOFF = 43;
+    final static int RELAY_COMMAND_XON = 44;
+
 	final static int REASON_MISC = 1;
 	final static int REASON_RESOLVEFAILED = 2;
 	final static int REASON_CONNECTREFUSED = 3;

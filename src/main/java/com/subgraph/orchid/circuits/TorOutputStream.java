@@ -20,15 +20,21 @@ public class TorOutputStream extends OutputStream {
 
 	private void flushCurrentOutputCell() {
 		if(currentOutputCell != null && currentOutputCell.cellBytesConsumed() > RelayCell.HEADER_SIZE) {
+			// The length before the cell is sent: once sent, the connection may read it
+			final int length = currentOutputCell.cellBytesConsumed() - RelayCell.HEADER_SIZE;
 			stream.waitForSendWindowAndDecrement();
 			stream.getCircuit().sendRelayCell(currentOutputCell);
-			final int length = currentOutputCell.cellBytesConsumed() - RelayCell.HEADER_SIZE;
 			bytesSent += length;
 			stream.countStreamBytesWritten(length);
+			stream.noteDataSent(length);
 		}
 
 		currentOutputCell = new RelayCellImpl(stream.getTargetNode(), stream.getCircuit().getCircuitId(),
 				stream.getStreamId(), RelayCell.RELAY_DATA);
+	}
+
+	boolean isClosed() {
+		return isClosed;
 	}
 
 	long getBytesSent() {

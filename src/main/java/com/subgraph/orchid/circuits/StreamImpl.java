@@ -44,6 +44,25 @@ public class StreamImpl implements Stream, DashboardRenderable {
     private int packageWindow;
     private int deliverWindow;
 
+    /*
+     * Flow control with XON and XOFF instead of stream SENDMEs, on a
+     * circuit whose exit uses congestion control (proposal 324, section 4;
+     * Tor's congestion_control_flow.c).  The exit sends XOFF when it has
+     * too much of our data queued for the server, and XON when it may take
+     * more; we do the same when the application does not read.  Guarded by
+     * windowLock.
+     */
+    private final boolean flowControl;
+    private final CongestionControlParameters flowParameters;
+    private boolean xoffSent;
+    private boolean xoffReceived;
+    /* For the checks against XON/XOFF that the bytes we sent cannot explain (dropmark attacks) */
+    private long totalBytesSent;
+    private int xoffsReceived;
+    private int xonsReceived;
+    private final static int XON_XOFF_COUNT_SCALE_AT = 200;
+    private final static long TOTAL_SENT_SCALE_AT = 10L << 20;
+
     /* For log messages: "[Directory]", or the exit target as SafeLogging allows. */
     private volatile String streamTarget = "";
 
@@ -70,6 +89,20 @@ public class StreamImpl implements Stream, DashboardRenderable {
         this.outputStream = new TorOutputStream(this);
         packageWindow = STREAMWINDOW_START;
         deliverWindow = STREAMWINDOW_START;
+        final CongestionControlParameters p = (targetNode instanceof CircuitNodeImpl)
+                ? ((CircuitNodeImpl) targetNode).getCongestionControlParameters() : null;
+        this.flowControl = (p != null);
+        this.flowParameters = p;
+    }
+
+    /** Whether this stream uses XON/XOFF (its circuit uses congestion control). */
+    boolean usesFlowControl() {
+        return flowControl;
+    }
+
+    /** Whether the application may still send data on this stream. */
+    boolean isSending() {
+        return !isClosed && !outputStream.isClosed();
     }
 
     /**
@@ -102,26 +135,160 @@ public class StreamImpl implements Stream, DashboardRenderable {
             }
         } else if(cell.getRelayCommand() == RelayCell.RELAY_SENDME) {
             synchronized(windowLock) {
+                if(flowControl) {
+                    // No stream SENDMEs with congestion control
+                    return false;
+                }
                 if(packageWindow + STREAMWINDOW_INCREMENT > STREAMWINDOW_START) {
                     return false;
                 }
                 packageWindow += STREAMWINDOW_INCREMENT;
                 windowLock.notifyAll();
             }
+        } else if(cell.getRelayCommand() == RelayCell.RELAY_COMMAND_XOFF) {
+            return processXoff(cell);
+        } else if(cell.getRelayCommand() == RelayCell.RELAY_COMMAND_XON) {
+            return processXon(cell);
         } else {
-            synchronized(windowLock) {
-                if(deliverWindow <= 0) {
-                    return false;
+            if(!flowControl) {
+                synchronized(windowLock) {
+                    if(deliverWindow <= 0) {
+                        return false;
+                    }
+                    deliverWindow--;
                 }
-                deliverWindow--;
             }
             if(cell.getRelayCommand() == RelayCell.RELAY_DATA) {
                 countStreamBytesRead(cell.cellBytesRemaining());
             }
             inputStream.addInputCell(cell);
-            considerSendingSendme();
+            if(flowControl) {
+                considerSendingXoff();
+            } else {
+                considerSendingSendme();
+            }
         }
         return true;
+    }
+
+    /*
+     * XOFF: stop sending until XON.  Version 0, no other field.  Refused
+     * without flow control or twice in a row.  More XOFFs than the data we
+     * sent could have caused (a dropmark attack) are only logged, as Tor
+     * does: closing the circuit there would set Orchid apart.
+     */
+    private boolean processXoff(RelayCell cell) {
+        if(cell.cellBytesRemaining() < 1 || cell.getByte() != 0) {
+            return false;
+        }
+        synchronized(windowLock) {
+            if(!flowControl || xoffReceived) {
+                return false;
+            }
+            scaleFlowControlCounts(xoffsReceived);
+            xoffsReceived++;
+            if(totalBytesSent < (long) flowParameters.xoffExit * xoffsReceived) {
+                logger.warn("Got more XOFF than the data sent explains on "+ this);
+            }
+            xoffReceived = true;
+            logger.debug("XOFF received on "+ this);
+        }
+        return true;
+    }
+
+    /*
+     * XON: send again.  Version 0, then the rate (KB/s) at which the exit
+     * drains the stream, which Orchid does not use to pace itself.  As for
+     * XOFF, too many are logged.
+     */
+    private boolean processXon(RelayCell cell) {
+        if(cell.cellBytesRemaining() < 5 || cell.getByte() != 0) {
+            return false;
+        }
+        synchronized(windowLock) {
+            if(!flowControl) {
+                return false;
+            }
+            scaleFlowControlCounts(xonsReceived);
+            xonsReceived++;
+            final long limit = Math.min(flowParameters.xoffExit, flowParameters.xonRateBytes);
+            if(totalBytesSent < limit * xonsReceived) {
+                logger.warn("Got more XON than the data sent explains on "+ this);
+            }
+            if(xoffReceived) {
+                xoffReceived = false;
+                logger.debug("XON received on "+ this);
+                windowLock.notifyAll();
+            }
+        }
+        return true;
+    }
+
+    /* Called with windowLock held: halve the counts, as Tor does, so that old data does not excuse new signals */
+    private void scaleFlowControlCounts(int count) {
+        if(count == XON_XOFF_COUNT_SCALE_AT) {
+            totalBytesSent /= 2;
+            xoffsReceived /= 2;
+            xonsReceived /= 2;
+        }
+    }
+
+    /* Called for each DATA cell sent, with its length */
+    void noteDataSent(int length) {
+        synchronized(windowLock) {
+            if(totalBytesSent >= TOTAL_SENT_SCALE_AT - length) {
+                totalBytesSent /= 2;
+                xoffsReceived /= 2;
+                xonsReceived /= 2;
+            }
+            totalBytesSent += length;
+        }
+    }
+
+    /*
+     * Runs on the cell reading thread: the application has more than
+     * cc_xoff_client cells of data unread, so tell the exit to stop.
+     */
+    private void considerSendingXoff() {
+        synchronized(windowLock) {
+            if(xoffSent || isClosed || inputStream.available() <= flowParameters.xoffClient) {
+                return;
+            }
+            xoffSent = true;
+            final RelayCell xoff = circuit.createRelayCell(RelayCell.RELAY_COMMAND_XOFF, streamId, targetNode);
+            xoff.putByte(0);
+            circuit.sendRelayCell(xoff);
+            logger.debug("XOFF sent on "+ this);
+        }
+    }
+
+    /*
+     * Called by the input stream after the application read, with what is
+     * left unread.  Once it has read everything, XON lets the exit send
+     * again.  The rate field is 0: no advice.
+     */
+    void inputDrained(int unread) {
+        if(!flowControl || unread > 0) {
+            return;
+        }
+        synchronized(windowLock) {
+            if(!xoffSent || isClosed) {
+                return;
+            }
+            xoffSent = false;
+            final RelayCell xon = circuit.createRelayCell(RelayCell.RELAY_COMMAND_XON, streamId, targetNode);
+            xon.putByte(0);
+            xon.putInt(0);
+            circuit.sendRelayCell(xon);
+            logger.debug("XON sent on "+ this);
+        }
+    }
+
+    /* For tests */
+    boolean isXoffSent() {
+        synchronized(windowLock) {
+            return xoffSent;
+        }
     }
 
     /*
@@ -202,6 +369,9 @@ public class StreamImpl implements Stream, DashboardRenderable {
         logger.debug("Closing stream "+ this);
 
         isClosed = true;
+        synchronized(windowLock) {
+            windowLock.notifyAll();
+        }
         inputStream.close();
         outputStream.close();
         circuit.removeStream(this);
@@ -288,7 +458,18 @@ public class StreamImpl implements Stream, DashboardRenderable {
 
     public void waitForSendWindow(boolean decrement) {
         synchronized(windowLock) {
-            while(packageWindow == 0) {
+            if(flowControl) {
+                // Until XON, if the exit sent XOFF; no stream window
+                while(xoffReceived && !isClosed) {
+                    try {
+                        windowLock.wait();
+                    } catch (InterruptedException e) {
+                        throw new TorException("Thread interrupted while waiting for XON");
+                    }
+                }
+                decrement = false;
+            }
+            while(!flowControl && packageWindow == 0) {
                 try {
                     windowLock.wait();
                 } catch (InterruptedException e) {

@@ -55,13 +55,15 @@ public interface CircuitNode {
 	void waitForSendWindow();
 
 	/**
-	 * If the packaging window for this node is open (ie: greater than 0),
-	 * decrement it by one and return the value it had before; otherwise
-	 * return 0 without changing it.  Call {@link #waitForSendWindow()} to
-	 * wait for the window to open.
+	 * If the packaging window for this node is open, take one cell of it;
+	 * otherwise return 0 without changing it.  Call
+	 * {@link #waitForSendWindow()} to wait for the window to open.  With
+	 * the fixed window, the packaging window is decremented and its value
+	 * before is returned; with congestion control, the cell is counted in
+	 * flight.
 	 *
-	 * @return The packaging window before it was decremented, or 0 if it
-	 *         was closed.
+	 * @return 0 if the window was closed, otherwise a positive value to
+	 *         give to {@link #dataCellSent(int)}.
 	 */
 	int takeSendWindow();
 
@@ -81,10 +83,22 @@ public interface CircuitNode {
 	 *
 	 * @param tag The tag of a version 1 (authenticated) SENDME, or null for
 	 *            a version 0 SENDME.
+	 * @param hasActiveStreams Whether the circuit has streams sending data:
+	 *            congestion control estimates the bandwidth only then.
 	 * @return false if the SENDME acknowledges no cell that was sent or its
 	 *         tag does not match, in which case the circuit must be closed.
 	 */
-	boolean processSendme(byte[] tag);
+	boolean processSendme(byte[] tag, boolean hasActiveStreams);
+
+	/**
+	 * Whether congestion control (proposal 324) was negotiated with this
+	 * hop: then the circuit window is a congestion window, a SENDME
+	 * acknowledges fewer cells, and streams use XON/XOFF instead of stream
+	 * level SENDMEs.
+	 */
+	default boolean usesCongestionControl() {
+		return false;
+	}
 
 	/**
 	 * Called when a RELAY_DATA cell has been received from this node, right

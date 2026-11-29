@@ -184,6 +184,14 @@ public class RelayCellImpl extends CellImpl implements RelayCell {
 			return "RELAY_EXTEND2";
 		case RELAY_EXTENDED2:
 			return "RELAY_EXTENDED2";
+		case RELAY_COMMAND_PADDING_NEGOTIATE:
+			return "RELAY_PADDING_NEGOTIATE";
+		case RELAY_COMMAND_PADDING_NEGOTIATED:
+			return "RELAY_PADDING_NEGOTIATED";
+		case RELAY_COMMAND_XOFF:
+			return "RELAY_XOFF";
+		case RELAY_COMMAND_XON:
+			return "RELAY_XON";
 		default:
 			return "Relay command = "+ command;
 		}

@@ -85,6 +85,11 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		return pathChooser;
 	}
 
+	/* The congestion control parameters of the current consensus (defaults without one) */
+	CongestionControlParameters getCongestionControlParameters() {
+		return CongestionControlParameters.fromConsensus(directory.getCurrentConsensusDocument());
+	}
+
 	TorConfig getConfig() {
 		return config;
 	}

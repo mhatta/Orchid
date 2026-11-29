@@ -324,6 +324,16 @@ public class CircuitIO implements DashboardRenderable {
         case RelayCell.RELAY_CONNECTED:
             processRelayDataCell(relayCell);
             break;
+        case RelayCell.RELAY_COMMAND_XOFF:
+        case RelayCell.RELAY_COMMAND_XON:
+            // Stream flow control; only with congestion control (checked by the stream)
+            if(relayCell.getStreamId() == 0) {
+                rejectCell(relayCell, RelayCellImpl.commandToDescription(relayCell.getRelayCommand())
+                        +" ("+ relayCell.getRelayCommand() +") without a stream");
+                return;
+            }
+            processRelayDataCell(relayCell);
+            break;
 
         case RelayCell.RELAY_SENDME:
             if(relayCell.getStreamId() != 0)
@@ -418,8 +428,24 @@ public class CircuitIO implements DashboardRenderable {
                 streamLock.unlock();
             }
             if(!accepted) {
-                rejectCell(cell, "stream cell "+ RelayCellImpl.commandToDescription(cell.getRelayCommand()) +" outside the stream window");
+                rejectCell(cell, "stream cell "+ RelayCellImpl.commandToDescription(cell.getRelayCommand()) +" outside the stream window"
+                        + (stream.usesFlowControl() ? " or against flow control" : ""));
             }
+        }
+    }
+
+    /* Whether a stream of the circuit may still send data (for congestion control) */
+    private boolean hasSendingStreams() {
+        streamLock.lock();
+        try {
+            for(StreamImpl s: streamMap.values()) {
+                if(s.isSending()) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            streamLock.unlock();
         }
     }
 
@@ -635,7 +661,7 @@ public class CircuitIO implements DashboardRenderable {
                 return;
             }
         }
-        if(!cell.getCircuitNode().processSendme(tag)) {
+        if(!cell.getCircuitNode().processSendme(tag, hasSendingStreams())) {
             rejectSendme(cell, "SENDME does not match a DATA cell we sent");
         }
     }

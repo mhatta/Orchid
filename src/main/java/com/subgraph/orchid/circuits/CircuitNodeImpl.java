@@ -59,6 +59,9 @@ public class CircuitNodeImpl implements CircuitNode {
 	private final Object windowLock;
 	private int packageWindow;
 	private int deliverWindow;
+	/* Null with the fixed window; set before the hop carries any cell */
+	private volatile CongestionControl congestionControl;
+	private volatile CongestionControlParameters congestionControlParameters;
 	/* The tags of the SENDMEs the relay owes us, oldest first */
 	private final Queue<byte[]> expectedSendmeTags = new ArrayDeque<byte[]>();
 	
@@ -95,6 +98,43 @@ public class CircuitNodeImpl implements CircuitNode {
 		return cryptoState.getForwardDigestBytes();
 	}
 
+	/**
+	 * Use congestion control with this hop (its ntor-v3 reply turned it on),
+	 * acknowledging every <code>sendmeInc</code> cells.  Called once, right
+	 * after the hop was created.
+	 */
+	void enableCongestionControl(CongestionControlParameters params, int sendmeInc) {
+		synchronized(windowLock) {
+			congestionControlParameters = params;
+			congestionControl = new CongestionControl(params, sendmeInc);
+		}
+	}
+
+	@Override
+	public boolean usesCongestionControl() {
+		return congestionControl != null;
+	}
+
+	/* Null with the fixed window */
+	CongestionControlParameters getCongestionControlParameters() {
+		return congestionControlParameters;
+	}
+
+	/* For tests and logs */
+	CongestionControl getCongestionControl() {
+		return congestionControl;
+	}
+
+	/* The number of DATA cells that each circuit level SENDME acknowledges */
+	int sendmeIncrement() {
+		final CongestionControl cc = congestionControl;
+		return (cc == null) ? CIRCWINDOW_INCREMENT : cc.sendmeInc;
+	}
+
+	static long nowUsec() {
+		return System.nanoTime() / 1000;
+	}
+
 	public String toString() {
 		if(router != null) {
 			return "|"+ SafeLogging.relay(router) + "|";
@@ -117,24 +157,41 @@ public class CircuitNodeImpl implements CircuitNode {
 		return Arrays.copyOf(digest, SENDME_TAG_LEN);
 	}
 
+	/*
+	 * Whether the DATA cell received when the deliver window had the value
+	 * windowBefore is the last of a group that a SENDME acknowledges
+	 * (Tor's circuit_sendme_cell_is_next): every increment cells counted
+	 * from the start of the window.
+	 */
+	static boolean isSendmeDueOnReceive(int windowBefore, int increment) {
+		return windowBefore > 0 && (CIRCWINDOW_START - (windowBefore - 1)) % increment == 0;
+	}
+
 	public byte[] dataCellReceived() {
 		synchronized(windowLock) {
 			if(deliverWindow <= 0) {
 				throw new TorException("Circuit deliver window exceeded on "+ this);
 			}
-			final boolean due = isSendmeAcknowledgedCell(deliverWindow);
+			final int increment = sendmeIncrement();
+			final boolean due = isSendmeDueOnReceive(deliverWindow, increment);
 			deliverWindow--;
 			if(!due) {
 				return null;
 			}
-			deliverWindow += CIRCWINDOW_INCREMENT;
+			deliverWindow += increment;
 		}
 		return sendmeTag(cryptoState.getBackwardDigestBytes());
 	}
 
+	/* The cells that may be sent now */
+	private long availableSendWindow() {
+		final CongestionControl cc = congestionControl;
+		return (cc == null) ? packageWindow : cc.packageWindow();
+	}
+
 	public void waitForSendWindow() {
 		synchronized(windowLock) {
-			while(packageWindow == 0) {
+			while(availableSendWindow() <= 0) {
 				try {
 					windowLock.wait();
 				} catch (InterruptedException e) {
@@ -144,8 +201,21 @@ public class CircuitNodeImpl implements CircuitNode {
 		}
 	}
 
+	/* takeSendWindow() with congestion control: whether the exit will acknowledge the cell */
+	private final static int CC_CELL = 1;
+	private final static int CC_ACKNOWLEDGED_CELL = 2;
+
 	public int takeSendWindow() {
 		synchronized(windowLock) {
+			final CongestionControl cc = congestionControl;
+			if(cc != null) {
+				if(cc.packageWindow() <= 0) {
+					return 0;
+				}
+				final boolean acknowledged = cc.nextCellIsAcknowledged();
+				cc.noteCellSent(nowUsec());
+				return acknowledged ? CC_ACKNOWLEDGED_CELL : CC_CELL;
+			}
 			if(packageWindow <= 0) {
 				return 0;
 			}
@@ -154,7 +224,10 @@ public class CircuitNodeImpl implements CircuitNode {
 	}
 
 	public void dataCellSent(int sendWindowBefore) {
-		if(!isSendmeAcknowledgedCell(sendWindowBefore)) {
+		final boolean acknowledged = (congestionControl != null)
+				? sendWindowBefore == CC_ACKNOWLEDGED_CELL
+				: isSendmeAcknowledgedCell(sendWindowBefore);
+		if(!acknowledged) {
 			return;
 		}
 		final byte[] tag = sendmeTag(cryptoState.getForwardDigestBytes());
@@ -163,7 +236,7 @@ public class CircuitNodeImpl implements CircuitNode {
 		}
 	}
 
-	public boolean processSendme(byte[] tag) {
+	public boolean processSendme(byte[] tag, boolean hasActiveStreams) {
 		synchronized(windowLock) {
 			final byte[] expected = expectedSendmeTags.poll();
 			if(expected == null) {
@@ -173,7 +246,12 @@ public class CircuitNodeImpl implements CircuitNode {
 			if(tag != null && !Utils.constantTimeArrayEquals(expected, tag)) {
 				return false;
 			}
-			packageWindow += CIRCWINDOW_INCREMENT;
+			final CongestionControl cc = congestionControl;
+			if(cc != null) {
+				cc.processSendme(nowUsec(), hasActiveStreams);
+			} else {
+				packageWindow += CIRCWINDOW_INCREMENT;
+			}
 			windowLock.notifyAll();
 			return true;
 		}
