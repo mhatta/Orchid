@@ -22,11 +22,18 @@ addresses of 56 characters), implemented from [rend-spec v3](https://spec.torpro
 including client authorization (restricted discovery).  Version 2 onion services were
 removed from the Tor network in 2021 and are no longer supported.
 
+Since 2.10.0, as Tor does, Orchid uses **congestion control** (TOR_VEGAS,
+[proposal 324](https://spec.torproject.org/proposals/324-rtt-congestion-control.html))
+on exit circuits, negotiated with the exit in the **ntor-v3** handshake
+([proposal 332](https://spec.torproject.org/proposals/332-ntor-v3-with-extra-data.html)),
+with XON/XOFF stream flow control; runs the client side of the **padding
+machines of onion service circuits**
+([proposal 302](https://spec.torproject.org/proposals/302-padding-machines-for-onion-clients.html));
+and sends RELAY_EARLY cells as Tor does.
+
 Orchid does not yet speak some newer parts of the protocol that Tor and Arti
-use: the ntor v3 handshake with congestion control
-([proposal 324](https://spec.torproject.org/proposals/324-rtt-congestion-control.html)),
-Counter Galois Onion relay encryption, the circuit padding of onion service
-circuits, and pluggable transports other than plain bridges.  Relays and
+use: Counter Galois Onion relay encryption, conflux, proof of work for onion
+services, and pluggable transports other than plain bridges.  Relays and
 network observers can therefore tell an Orchid client from a Tor client, and
 there are far fewer Orchid users to blend in with: the anonymity set is
 smaller than Tor's.  Use Tor Browser where that matters.
@@ -162,7 +169,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:2.9.0'
+    implementation 'org.mhatta:orchid:2.10.0'
 }
 ```
 
@@ -170,7 +177,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>2.9.0</version>
+  <version>2.10.0</version>
 </dependency>
 ```
 
@@ -273,6 +280,10 @@ is a small app that does all of the following.  An app that embeds it should:
   2.9.0).  Orchid's own port is closed by `stop()`, and until the next client
   binds it again any other app can bind it and receive the connections meant
   for Tor.
+* **Pause instead of closing the port**: `TorClient#setProxyPaused(true)`
+  (since 2.10.0) keeps the ports bound but resets every new connection, so
+  that the apps set up to use the proxy fail at once and no other app can
+  take the port.
 * **Test on a device or an emulator**: the sample's instrumented test
   (`gradlew connectedDebugAndroidTest` in `samples/android`) checks that a
   request through Orchid reaches check.torproject.org from Tor.

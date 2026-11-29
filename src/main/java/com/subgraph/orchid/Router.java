@@ -23,6 +23,8 @@ public interface Router {
 	 * The subprotocol versions this router supports: the "pr" line of its
 	 * consensus entry or, for a bridge, the "proto" line of its descriptor.
 	 * ProtocolVersions.NONE if they are not known.
+	 *
+	 * @since 2.10.0
 	 */
 	default com.subgraph.orchid.data.ProtocolVersions getProtocols() {
 		return com.subgraph.orchid.data.ProtocolVersions.NONE;

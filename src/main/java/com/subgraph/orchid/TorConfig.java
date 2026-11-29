@@ -344,6 +344,8 @@ public interface TorConfig {
 	 * of being fixed at 1000 cells, and streams use XON/XOFF instead of
 	 * stream SENDMEs.  On by default, as in Tor, which does not let it be
 	 * turned off; turn it off only to compare.
+	 *
+	 * @since 2.10.0
 	 */
 	boolean getCongestionControl();
 	void setCongestionControl(boolean value);
@@ -352,6 +354,8 @@ public interface TorConfig {
 	 * Whether to run the circuit padding machines of onion service
 	 * circuits with the middle relay (Tor's CircuitPadding, proposal 302),
 	 * unless the consensus turns them off.  On by default, as in Tor.
+	 *
+	 * @since 2.10.0
 	 */
 	boolean getCircuitPadding();
 	void setCircuitPadding(boolean value);
