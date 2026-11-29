@@ -60,6 +60,11 @@ public interface RouterDescriptor extends Descriptor {
 	 * @return A string describing the platform this router is running on.
 	 */
 	String getPlatform();
+
+	/** The subprotocol versions from the "proto" line, or ProtocolVersions.NONE. */
+	default com.subgraph.orchid.data.ProtocolVersions getProtocols() {
+		return com.subgraph.orchid.data.ProtocolVersions.NONE;
+	}
 	
 	/**
 	 * Return the time this descriptor was generated.

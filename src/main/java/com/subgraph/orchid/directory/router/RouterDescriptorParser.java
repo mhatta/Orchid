@@ -4,6 +4,7 @@ import com.subgraph.orchid.RouterDescriptor;
 import com.subgraph.orchid.TorParsingException;
 import com.subgraph.orchid.crypto.TorSignature;
 import com.subgraph.orchid.data.BandwidthHistory;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.directory.parsing.BasicDocumentParsingResult;
 import com.subgraph.orchid.directory.parsing.DocumentFieldParser;
@@ -136,6 +137,9 @@ public class RouterDescriptorParser implements DocumentParser<RouterDescriptor> 
 			break;		
 		case PROTOCOLS:
 			processProtocols();
+			break;
+		case PROTO:
+			currentDescriptor.setProtocols(ProtocolVersions.parse(fieldParser.parseConcatenatedString()));
 			break;			
 		case CACHES_EXTRA_INFO:
 			currentDescriptor.setCachesExtraInfo();

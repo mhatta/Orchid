@@ -9,6 +9,7 @@ import com.subgraph.orchid.RouterDescriptor;
 import com.subgraph.orchid.crypto.TorPublicKey;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.IPv4Address;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.geoip.CountryCodeService;
 import com.subgraph.orchid.logging.SafeLogging;
 
@@ -111,6 +112,13 @@ public class BridgeRouterImpl implements BridgeRouter {
 
 	public boolean isDescriptorDownloadable() {
 		return false;
+	}
+
+	public ProtocolVersions getProtocols() {
+		if(descriptor instanceof RouterDescriptor) {
+			return ((RouterDescriptor) descriptor).getProtocols();
+		}
+		return ProtocolVersions.NONE;
 	}
 
 	public String getVersion() {

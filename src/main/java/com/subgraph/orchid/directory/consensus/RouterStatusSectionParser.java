@@ -4,6 +4,7 @@ import com.subgraph.orchid.ConsensusDocument.ConsensusFlavor;
 import com.subgraph.orchid.TorParsingException;
 import com.subgraph.orchid.crypto.TorMessageDigest;
 import com.subgraph.orchid.data.HexDigest;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.directory.consensus.ConsensusDocumentParser.DocumentSection;
 import com.subgraph.orchid.directory.parsing.DocumentFieldParser;
 
@@ -28,6 +29,9 @@ public class RouterStatusSectionParser extends ConsensusDocumentSectionParser {
 			break;
 		case V:
 			parseVersion();
+			break;
+		case PR:
+			currentEntry.setProtocols(ProtocolVersions.parse(fieldParser.parseConcatenatedString()));
 			break;
 		case W:
 			parseBandwidth();

@@ -29,6 +29,7 @@ enum DocumentKeyword {
 	R("r", DocumentSection.ROUTER_STATUS, 8),
 	S("s", DocumentSection.ROUTER_STATUS),
 	V("v", DocumentSection.ROUTER_STATUS),
+	PR("pr", DocumentSection.ROUTER_STATUS),
 	W("w", DocumentSection.ROUTER_STATUS, 1),
 	P("p", DocumentSection.ROUTER_STATUS, 2),
 	M("m", DocumentSection.ROUTER_STATUS, 1),

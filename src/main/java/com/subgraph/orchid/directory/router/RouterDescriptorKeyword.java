@@ -28,6 +28,7 @@ public enum RouterDescriptorKeyword {
 	EXTRA_INFO_DIGEST("extra-info-digest", 1),
 	HIDDEN_SERVICE_DIR("hidden-service-dir"),
 	PROTOCOLS("protocols"),
+	PROTO("proto"),
 	ALLOW_SINGLE_HOP_EXITS("allow-single-hop-exits", 0),
 	UNKNOWN_KEYWORD("KEYWORD NOT FOUND");
 	

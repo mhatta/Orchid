@@ -18,6 +18,19 @@ public interface Router {
 	boolean isDescriptorDownloadable();
 
 	String getVersion();
+
+	/**
+	 * The subprotocol versions this router supports: the "pr" line of its
+	 * consensus entry or, for a bridge, the "proto" line of its descriptor.
+	 * ProtocolVersions.NONE if they are not known.
+	 */
+	default com.subgraph.orchid.data.ProtocolVersions getProtocols() {
+		return com.subgraph.orchid.data.ProtocolVersions.NONE;
+	}
+
+	default boolean supportsProtocol(String protocol, int version) {
+		return getProtocols().supports(protocol, version);
+	}
 	Descriptor getCurrentDescriptor();
 	HexDigest getDescriptorDigest();
 	HexDigest getMicrodescriptorDigest();

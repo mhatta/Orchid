@@ -17,6 +17,11 @@ public interface RouterStatus {
 	int getDirectoryPort();
 	boolean hasFlag(String flag);
 	String getVersion();
+
+	/** The subprotocol versions from the "pr" line, or ProtocolVersions.NONE. */
+	default com.subgraph.orchid.data.ProtocolVersions getProtocols() {
+		return com.subgraph.orchid.data.ProtocolVersions.NONE;
+	}
 	boolean hasBandwidth();
 	int getEstimatedBandwidth();
 	int getMeasuredBandwidth();

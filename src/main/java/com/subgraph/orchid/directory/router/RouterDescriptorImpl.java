@@ -11,6 +11,7 @@ import com.subgraph.orchid.crypto.TorPublicKey;
 import com.subgraph.orchid.data.BandwidthHistory;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.IPv4Address;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.data.exitpolicy.ExitPolicy;
 import com.subgraph.orchid.logging.Logger;
@@ -27,6 +28,7 @@ public class RouterDescriptorImpl implements RouterDescriptor {
     private int observedBandwidth = -1;
 
     private String platform;
+    private ProtocolVersions protocols = ProtocolVersions.NONE;
 
     private Timestamp published;
 
@@ -68,6 +70,7 @@ public class RouterDescriptorImpl implements RouterDescriptor {
     public void setRouterPort(int port) { this.routerPort = port; }
     void setDirectoryPort(int port) { this.directoryPort = port; }
     void setPlatform(String platform) { this.platform = platform; }
+    void setProtocols(ProtocolVersions protocols) { this.protocols = protocols; }
     void setPublished(Timestamp published) { this.published = published; }
     void setFingerprint(HexDigest fingerprint) { this.fingerprint = fingerprint; }
     void setHibernating(boolean flag) { this.hibernating = flag; }
@@ -168,6 +171,10 @@ public class RouterDescriptorImpl implements RouterDescriptor {
     }
 
     @Override
+    public ProtocolVersions getProtocols() {
+        return protocols;
+    }
+
     public String getPlatform() {
         return platform;
     }

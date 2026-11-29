@@ -12,6 +12,7 @@ import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.crypto.TorPublicKey;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.IPv4Address;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.geoip.CountryCodeService;
 import com.subgraph.orchid.logging.SafeLogging;
 
@@ -71,6 +72,11 @@ public class RouterImpl implements Router {
 		return (now - published) > (1000 * 60 * 10);
 	}
 	
+	public ProtocolVersions getProtocols() {
+		final ProtocolVersions p = status.getProtocols();
+		return (p == null) ? ProtocolVersions.NONE : p;
+	}
+
 	public String getVersion() {
 		return status.getVersion();
 	}

@@ -2,6 +2,7 @@ package com.subgraph.orchid.directory.consensus;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -13,6 +14,7 @@ import org.junit.Test;
 
 import com.subgraph.orchid.ConsensusDocument;
 import com.subgraph.orchid.RouterStatus;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.directory.DocumentFieldParserImpl;
 import com.subgraph.orchid.directory.parsing.BasicDocumentParsingResult;
 import com.subgraph.orchid.encoders.Base64;
@@ -106,6 +108,11 @@ public class ConsensusDocumentParserTest {
 		final RouterStatus rs = doc.getRouterStatusEntries().get(0);
 		assertEquals("ExampleRelay", rs.getNickname());
 		assertTrue(rs.hasFlag("HSDir"));
+		assertTrue(rs.getProtocols().supports(ProtocolVersions.RELAY, ProtocolVersions.RELAY_NTOR_V3));
+		assertTrue(rs.getProtocols().supports(ProtocolVersions.FLOW_CTRL, ProtocolVersions.FLOW_CTRL_CC));
+		assertTrue(rs.getProtocols().supports(ProtocolVersions.PADDING, ProtocolVersions.PADDING_HS_SETUP));
+		assertTrue(rs.getProtocols().supports("LinkAuth", 3));
+		assertFalse(rs.getProtocols().supports("LinkAuth", 2));
 		assertEquals(10000, doc.getBandwidthWeight("Wbm"));
 	}
 

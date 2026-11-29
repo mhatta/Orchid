@@ -5,6 +5,7 @@ import java.util.Set;
 
 import com.subgraph.orchid.RouterStatus;
 import com.subgraph.orchid.data.HexDigest;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.IPv4Address;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.data.exitpolicy.ExitPorts;
@@ -21,6 +22,7 @@ public class RouterStatusImpl implements RouterStatus {
 	private int directoryPort;
 	private Set<String> flags = new HashSet<String>();
 	private String version;
+	private ProtocolVersions protocols = ProtocolVersions.NONE;
 	private int bandwidthEstimate;
 	private int bandwidthMeasured;
 	private boolean hasBandwidth;
@@ -36,6 +38,7 @@ public class RouterStatusImpl implements RouterStatus {
 	void setDirectoryPort(int port) { this.directoryPort = port; }
 	void addFlag(String flag) { this.flags.add(flag); }
 	void setVersion(String version) { this.version = version; }
+	void setProtocols(ProtocolVersions protocols) { this.protocols = protocols; }
 	void setEstimatedBandwidth(int bandwidth) { this.bandwidthEstimate = bandwidth; hasBandwidth = true; }
 	void setMeasuredBandwidth(int bandwidth) { this.bandwidthMeasured = bandwidth; }
 	void setAcceptedPorts(String portList) { this.exitPorts = ExitPorts.createAcceptExitPorts(portList); }
@@ -84,6 +87,10 @@ public class RouterStatusImpl implements RouterStatus {
 		return flags.contains(flag);
 	}
 	
+	public ProtocolVersions getProtocols() {
+		return protocols;
+	}
+
 	public String getVersion() {
 		return version;
 	}
