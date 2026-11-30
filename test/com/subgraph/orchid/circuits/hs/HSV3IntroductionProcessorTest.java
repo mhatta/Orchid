@@ -127,4 +127,19 @@ public class HSV3IntroductionProcessorTest {
 		assertEquals((byte) 0xBB, enc[8]);
 		assertEquals(specs, LinkSpecifier.parseList(enc));
 	}
+
+	@Test
+	public void testCongestionControlRequestExtension() {
+		final byte[] cookie = new byte[20];
+		final byte[] key = new byte[32];
+		final List<LinkSpecifier> specs = Arrays.asList(LinkSpecifier.ipv4(IPv4Address.createFromString("192.0.2.1"), 443));
+		final byte[] without = HSV3IntroductionProcessor.buildPlaintext(cookie, key, specs, false);
+		final byte[] with = HSV3IntroductionProcessor.buildPlaintext(cookie, key, specs, true);
+		assertEquals(without.length + 2, with.length);
+		assertEquals(0, without[20]);		// N_EXTENSIONS
+		assertEquals(1, with[20]);			// N_EXTENSIONS
+		assertEquals(1, with[21]);			// EXT_FIELD_TYPE: congestion control request
+		assertEquals(0, with[22]);			// EXT_FIELD_LEN
+		assertArrayEquals(Arrays.copyOfRange(without, 21, without.length), Arrays.copyOfRange(with, 23, with.length));
+	}
 }

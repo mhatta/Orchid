@@ -10,6 +10,7 @@ import com.subgraph.orchid.InternalCircuit;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.circuits.CircuitManagerImpl;
+import com.subgraph.orchid.circuits.CongestionControlParameters;
 import com.subgraph.orchid.crypto.HSNtorKeyAgreement;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.logging.Logger;
@@ -43,6 +44,10 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
     public HiddenServiceCircuit call() throws Exception {
 
         logger.debug("Opening rendezvous circuit for "+ logServiceName());
+        final CongestionControlParameters congestionControl = congestionControlFor(serviceDescriptor);
+        if(congestionControl == INVALID) {
+            return null;
+        }
 
         final InternalCircuit rendezvous = circuitManager.getCleanInternalCircuit(HiddenServiceManager.INTERNAL_CIRCUIT_WAIT_MS);
         logger.debug("Establishing rendezvous for "+ logServiceName());
@@ -69,20 +74,45 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         final HSNtorKeyAgreement kex = new HSNtorKeyAgreement(ip.getAuthKey(), ip.getEncKey(), hiddenService.getSubcredential());
 
         logger.debug("Sending INTRODUCE1 for "+ logServiceName());
-        final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter);
+        final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter, congestionControl != null);
         introductionProcessor.markCircuitForClose(icResult);
         if(!icResult) {
             rendezvous.markForClose();
             return null;
         }
         logger.debug("Processing RENDEZVOUS2 for "+ logServiceName());
-        final HiddenServiceCircuit hsc = rp.processRendezvous2(kex);
+        final HiddenServiceCircuit hsc = rp.processRendezvous2(kex, congestionControl, serviceDescriptor.getFlowControlSendmeIncrement());
         if(hsc == null) {
             rendezvous.markForClose();
             return null;
         }
         logger.debug("Rendezvous circuit opened for "+ logServiceName());
         return hsc;
+    }
+
+    /* Marks a descriptor whose SENDME increment Tor would refuse */
+    private final static CongestionControlParameters INVALID = CongestionControlParameters.DEFAULTS;
+
+    /*
+     * Congestion control with the service, as Tor does: when it is on and
+     * the descriptor lists FlowCtrl=2.  A SENDME increment more than a
+     * factor of 2 from the consensus value makes Tor refuse the descriptor;
+     * then INVALID.
+     */
+    private CongestionControlParameters congestionControlFor(HSV3Descriptor descriptor) {
+        if(descriptor == null || !descriptor.supportsCongestionControl()) {
+            return null;
+        }
+        final CongestionControlParameters params = circuitManager.getOnionServiceCongestionControl(descriptor.isSingleOnionService());
+        if(params == null) {
+            return null;
+        }
+        if(!params.isAcceptableSendmeIncrement(descriptor.getFlowControlSendmeIncrement())) {
+            logger.info("Descriptor of "+ logServiceName() +" has a flow-control SENDME increment of "
+                    + descriptor.getFlowControlSendmeIncrement() +", too far from the consensus value");
+            return INVALID;
+        }
+        return params;
     }
 
     private String logServiceName() {

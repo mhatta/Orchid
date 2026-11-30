@@ -1,5 +1,7 @@
 package com.subgraph.orchid.circuits.hs;
 
+import com.subgraph.orchid.data.ProtocolVersions;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -21,6 +23,9 @@ public final class HSV3Descriptor {
 	private final List<HSV3IntroductionPoint> introductionPoints;
 	private final long receivedTimeSeconds;
 	private final long timePeriodNumber;
+	/* The "flow-control" line: the FlowCtrl versions and SENDME increment, or null and 0 */
+	private volatile ProtocolVersions flowControlVersions;
+	private volatile int flowControlSendmeInc;
 
 	HSV3Descriptor(long lifetimeMinutes, Ed25519Certificate signingKeyCert, long revisionCounter, boolean singleOnionService,
 			boolean introAuthRequired, List<Integer> create2Formats, List<HSV3IntroductionPoint> introductionPoints,
@@ -51,6 +56,26 @@ public final class HSV3Descriptor {
 
 	public long getRevisionCounter() {
 		return revisionCounter;
+	}
+
+	void setFlowControl(ProtocolVersions versions, int sendmeInc) {
+		this.flowControlVersions = versions;
+		this.flowControlSendmeInc = sendmeInc;
+	}
+
+	/**
+	 * Whether the service supports congestion control: its descriptor has
+	 * a "flow-control" line listing FlowCtrl version 2 (proposal 324,
+	 * section 9.1).
+	 */
+	public boolean supportsCongestionControl() {
+		final ProtocolVersions v = flowControlVersions;
+		return v != null && flowControlSendmeInc > 0 && v.supports(ProtocolVersions.FLOW_CTRL, ProtocolVersions.FLOW_CTRL_CC);
+	}
+
+	/** The service's SENDME increment from its "flow-control" line, or 0. */
+	public int getFlowControlSendmeIncrement() {
+		return flowControlSendmeInc;
 	}
 
 	public boolean isSingleOnionService() {

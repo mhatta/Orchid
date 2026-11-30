@@ -92,6 +92,18 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		return consensus != null && consensus.getIntegerParameter("circpad_padding_disabled", 0, 0, 1) != 0;
 	}
 
+	/**
+	 * The congestion control parameters for a rendezvous circuit, or null
+	 * if congestion control is turned off or there is no consensus yet.
+	 */
+	public CongestionControlParameters getOnionServiceCongestionControl(boolean singleOnionService) {
+		if(!config.getCongestionControl()) {
+			return null;
+		}
+		final CongestionControlParameters p = getCongestionControlParameters();
+		return p.isVegasEnabled() ? p.forOnionService(singleOnionService) : null;
+	}
+
 	/* The congestion control parameters of the current consensus (defaults without one) */
 	CongestionControlParameters getCongestionControlParameters() {
 		return CongestionControlParameters.fromConsensus(directory.getCurrentConsensusDocument());

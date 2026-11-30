@@ -5,6 +5,7 @@ import com.subgraph.orchid.InternalCircuit;
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.circuits.CircuitNodeImpl;
+import com.subgraph.orchid.circuits.CongestionControlParameters;
 import com.subgraph.orchid.circuits.CircuitPadding;
 import com.subgraph.orchid.crypto.HSNtorKeyAgreement;
 import com.subgraph.orchid.crypto.TorRandom;
@@ -54,6 +55,15 @@ public class HSV3RendezvousProcessor {
 	 * service circuit.
 	 */
 	HiddenServiceCircuit processRendezvous2(HSNtorKeyAgreement kex) {
+		return processRendezvous2(kex, null, 0);
+	}
+
+	/**
+	 * @param congestionControl The parameters for congestion control with
+	 *        the service, if INTRODUCE1 asked for it; else null.
+	 * @param sendmeInc The SENDME increment from the service's descriptor.
+	 */
+	HiddenServiceCircuit processRendezvous2(HSNtorKeyAgreement kex, CongestionControlParameters congestionControl, int sendmeInc) {
 		final RelayCell cell = circuit.receiveRelayCell();
 		if(cell == null) {
 			logger.info("Timeout waiting for RENDEZVOUS2");
@@ -75,7 +85,8 @@ public class HSV3RendezvousProcessor {
 			logger.info("hs-ntor handshake authentication failed while connecting to hidden service");
 			return null;
 		}
-		return circuit.connectHiddenService(CircuitNodeImpl.createAnonymousHSV3(circuit.getFinalCircuitNode(), keyMaterial));
+		return circuit.connectHiddenService(CircuitNodeImpl.createAnonymousHSV3(circuit.getFinalCircuitNode(), keyMaterial,
+				congestionControl, sendmeInc));
 	}
 
 	byte[] getCookie() {

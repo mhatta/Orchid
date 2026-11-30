@@ -43,6 +43,8 @@ public class HSV3IntroductionProcessor {
 	static final int LEGACY_KEY_ID_LEN = 20;
 	static final int AUTH_KEY_TYPE_ED25519 = 2;
 	static final int ONION_KEY_TYPE_NTOR = 1;
+	/** The congestion control request in the encrypted part of INTRODUCE1 (proposal 324, 9.2). */
+	static final int EXT_CONGESTION_CONTROL_REQUEST = 1;
 	/** C Tor pads the (unencrypted) INTRODUCE1 header plus plaintext to at least this many bytes. */
 	static final int INTRODUCE1_MIN_SIZE = 246;
 
@@ -75,7 +77,17 @@ public class HSV3IntroductionProcessor {
 	 * @return true if the introduction point acknowledged relaying the request.
 	 */
 	boolean sendIntroduce(HSNtorKeyAgreement kex, byte[] rendezvousCookie, Router rendezvousRouter) {
-		final byte[] body = buildIntroduce1Body(kex, rendezvousCookie, rendezvousRouter);
+		return sendIntroduce(kex, rendezvousCookie, rendezvousRouter, false);
+	}
+
+	/**
+	 * @param congestionControl Whether to ask the service for congestion
+	 *        control on the rendezvous circuit (the extension of proposal
+	 *        324, section 9.2, in the encrypted part).
+	 */
+	boolean sendIntroduce(HSNtorKeyAgreement kex, byte[] rendezvousCookie, Router rendezvousRouter, boolean congestionControl) {
+		final byte[] body = buildIntroduce1Body(kex, rendezvousCookie, rendezvousRouter.getNTorOnionKey(),
+				LinkSpecifier.forRouter(rendezvousRouter), congestionControl);
 		final RelayCell introduceCell = introductionCircuit.createRelayCell(RelayCell.RELAY_COMMAND_INTRODUCE1, 0, introductionCircuit.getFinalCircuitNode());
 		if(body.length > introduceCell.cellBytesRemaining()) {
 			logger.warn("INTRODUCE1 body too large for a relay cell: "+ body.length);
@@ -141,8 +153,12 @@ public class HSV3IntroductionProcessor {
 	 * Build the complete INTRODUCE1 relay cell body.  Package private for tests.
 	 */
 	byte[] buildIntroduce1Body(HSNtorKeyAgreement kex, byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers) {
+		return buildIntroduce1Body(kex, rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, false);
+	}
+
+	byte[] buildIntroduce1Body(HSNtorKeyAgreement kex, byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers, boolean congestionControl) {
 		final byte[] header = buildHeader();
-		byte[] plaintext = buildPlaintext(rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers);
+		byte[] plaintext = buildPlaintext(rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, congestionControl);
 		if(header.length + plaintext.length < INTRODUCE1_MIN_SIZE) {
 			final byte[] padded = new byte[INTRODUCE1_MIN_SIZE - header.length];
 			System.arraycopy(plaintext, 0, padded, 0, plaintext.length);
@@ -167,9 +183,19 @@ public class HSV3IntroductionProcessor {
 	}
 
 	static byte[] buildPlaintext(byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers) {
+		return buildPlaintext(rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, false);
+	}
+
+	static byte[] buildPlaintext(byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers, boolean congestionControl) {
 		final ByteArrayOutputStream out = new ByteArrayOutputStream();
 		out.write(rendezvousCookie, 0, rendezvousCookie.length);
-		out.write(0); // N_EXTENSIONS
+		if(congestionControl) {
+			out.write(1); // N_EXTENSIONS
+			out.write(EXT_CONGESTION_CONTROL_REQUEST);
+			out.write(0); // EXT_FIELD_LEN: no body
+		} else {
+			out.write(0); // N_EXTENSIONS
+		}
 		out.write(ONION_KEY_TYPE_NTOR);
 		out.write((rendezvousOnionKey.length >> 8) & 0xFF);
 		out.write(rendezvousOnionKey.length & 0xFF);

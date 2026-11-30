@@ -24,8 +24,21 @@ public class CircuitNodeImpl implements CircuitNode {
 	 * output of the hs-ntor key expansion (Df | Db | Kf | Kb, SHA3-256/AES-256).
 	 */
 	public static CircuitNode createAnonymousHSV3(CircuitNode previous, byte[] keyMaterial) {
+		return createAnonymousHSV3(previous, keyMaterial, null, 0);
+	}
+
+	/**
+	 * The same, with congestion control when <code>params</code> is not
+	 * null: the client asked for it in INTRODUCE1, and the service's
+	 * descriptor gave the SENDME increment.
+	 */
+	public static CircuitNode createAnonymousHSV3(CircuitNode previous, byte[] keyMaterial, CongestionControlParameters params, int sendmeInc) {
 		final CircuitNodeCryptoState cs = CircuitNodeCryptoState.createFromHSV3KeyMaterial(keyMaterial);
-		return new CircuitNodeImpl(null, previous, cs);
+		final CircuitNodeImpl node = new CircuitNodeImpl(null, previous, cs);
+		if(params != null && sendmeInc > 0) {
+			node.enableCongestionControl(params, sendmeInc);
+		}
+		return node;
 	}
 	
 	public static CircuitNode createFirstHop(Router r, byte[] keyMaterial, byte[] verifyDigest) {

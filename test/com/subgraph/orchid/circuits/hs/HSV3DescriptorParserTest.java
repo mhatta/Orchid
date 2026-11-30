@@ -58,6 +58,9 @@ public class HSV3DescriptorParserTest {
 		assertArrayEquals(ip2.encKeyPublic, desc.getIntroductionPoints().get(1).getEncKey());
 		assertEquals(3, desc.getShuffledIntroductionPoints().size());
 		assertFalse(desc.isExpired());
+		// "flow-control 1-2 31"
+		assertTrue(desc.supportsCongestionControl());
+		assertEquals(31, desc.getFlowControlSendmeIncrement());
 	}
 
 	@Test
@@ -154,5 +157,26 @@ public class HSV3DescriptorParserTest {
 		assertNotNull(items.get(2).objectBytes("MESSAGE"));
 		assertEquals(6, items.get(2).objectBytes("MESSAGE").length);
 		assertEquals("last", items.get(3).keyword);
+	}
+
+	@Test
+	public void testFlowControlLine() {
+		final HSV3DescriptorParser parser = new HSV3DescriptorParser(new byte[32], new byte[32], null, NOW, TP);
+		assertFalse(parser.parseInnerLayer(inner(""), 180, null, 1, new byte[32]).supportsCongestionControl());
+		assertFalse(parser.parseInnerLayer(inner("flow-control 1 31\n"), 180, null, 1, new byte[32]).supportsCongestionControl());
+		final HSV3Descriptor d = parser.parseInnerLayer(inner("flow-control 1-3 40 extra\n"), 180, null, 1, new byte[32]);
+		assertTrue(d.supportsCongestionControl());
+		assertEquals(40, d.getFlowControlSendmeIncrement());
+		for(String bad: new String[] { "flow-control 1-2\n", "flow-control 1-2 0\n", "flow-control 1-2 256\n", "flow-control 1-2 x\n" }) {
+			try {
+				parser.parseInnerLayer(inner(bad), 180, null, 1, new byte[32]);
+				fail("accepted: "+ bad);
+			} catch(TorParsingException expected) {
+			}
+		}
+	}
+
+	private static byte[] inner(String lines) {
+		return ("create2-formats 2\n"+ lines).getBytes(HSV3TestServiceEncoder.ASCII);
 	}
 }

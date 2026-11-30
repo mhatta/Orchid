@@ -497,4 +497,19 @@ public class CongestionControlTest {
 		} catch(TorException expected) {
 		}
 	}
+
+	@Test
+	public void testOnionServiceParameters() {
+		final CongestionControlParameters exit = CongestionControlParameters.vegasDefaults();
+		final CongestionControlParameters onion = exit.forOnionService(false);
+		assertTrue(onion.isOnionPath());
+		assertTrue(onion.isVegasEnabled());
+		assertEquals(186, onion.vegasAlpha);
+		assertEquals(434, onion.vegasBeta);
+		assertEquals(600, onion.ssCwndCap);
+		// A single onion service: Tor's CC_PATH_ONION_SOS uses the exit values
+		final CongestionControlParameters sos = exit.forOnionService(true);
+		assertFalse(sos.isOnionPath());
+		assertEquals(exit.vegasAlpha, sos.vegasAlpha);
+	}
 }

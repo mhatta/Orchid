@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.TorParsingException;
 import com.subgraph.orchid.crypto.Curve25519;
 import com.subgraph.orchid.crypto.Ed25519;
@@ -216,6 +217,8 @@ public final class HSV3DescriptorParser {
 		}
 		boolean introAuthRequired = false;
 		boolean singleOnion = false;
+		ProtocolVersions flowControl = null;
+		int flowControlSendmeInc = 0;
 		final List<HSV3IntroductionPoint> introPoints = new ArrayList<HSV3IntroductionPoint>();
 		int i = 1;
 		while(i < items.size() && !"introduction-point".equals(items.get(i).keyword)) {
@@ -225,8 +228,15 @@ public final class HSV3DescriptorParser {
 				introAuthRequired = true;
 			} else if("single-onion-service".equals(item.keyword)) {
 				singleOnion = true;
+			} else if("flow-control".equals(item.keyword) && flowControl == null) {
+				/* "flow-control" SP version-range SP sendme-inc (proposal 324, 9.1) */
+				if(item.args.size() < 2) {
+					throw new TorParsingException("flow-control line with "+ item.args.size() +" arguments");
+				}
+				flowControlSendmeInc = parseSendmeIncrement(item.args.get(1));
+				flowControl = ProtocolVersions.parse(ProtocolVersions.FLOW_CTRL +"="+ item.args.get(0));
 			}
-			/* flow-control, pow-params, proto and unknown lines are ignored */
+			/* pow-params, proto and unknown lines are ignored */
 			i++;
 		}
 		while(i < items.size()) {
@@ -243,7 +253,25 @@ public final class HSV3DescriptorParser {
 		if(introPoints.isEmpty()) {
 			logger.info("Descriptor contains no usable introduction points");
 		}
-		return new HSV3Descriptor(lifetime, signingKeyCert, revisionCounter, singleOnion, introAuthRequired, formats, introPoints, nowSeconds, timePeriodNumber);
+		final HSV3Descriptor descriptor = new HSV3Descriptor(lifetime, signingKeyCert, revisionCounter, singleOnion, introAuthRequired, formats, introPoints, nowSeconds, timePeriodNumber);
+		if(flowControl != null) {
+			descriptor.setFlowControl(flowControl, flowControlSendmeInc);
+		}
+		return descriptor;
+	}
+
+	/* A SENDME increment of 1 to 255, as Tor reads it; anything else makes the descriptor invalid, as in Tor. */
+	private static int parseSendmeIncrement(String s) {
+		final int value;
+		try {
+			value = Integer.parseInt(s);
+		} catch (NumberFormatException e) {
+			throw new TorParsingException("Invalid flow-control sendme-inc "+ s);
+		}
+		if(value < 1 || value > 255) {
+			throw new TorParsingException("Invalid flow-control sendme-inc "+ s);
+		}
+		return value;
 	}
 
 	private HSV3IntroductionPoint parseIntroductionPoint(List<Item> items, byte[] descriptorSigningKey) {

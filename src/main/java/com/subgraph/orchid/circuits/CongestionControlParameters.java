@@ -55,10 +55,20 @@ public final class CongestionControlParameters {
 	public final static CongestionControlParameters DEFAULTS = new CongestionControlParameters(null);
 
 	private CongestionControlParameters(ConsensusDocument c) {
-		this(c, -1);
+		this(c, -1, false);
 	}
 
 	private CongestionControlParameters(ConsensusDocument c, int ccAlgOverride) {
+		this(c, ccAlgOverride, false);
+	}
+
+	/*
+	 * onionPath: the Vegas parameters of an onion service circuit (Tor's
+	 * CC_PATH_ONION) rather than of an exit circuit.
+	 */
+	private CongestionControlParameters(ConsensusDocument c, int ccAlgOverride, boolean onionPath) {
+		this.consensus = c;
+		this.onionPath = onionPath;
 		// With a consensus, Vegas whatever cc_alg says: Tor clients no longer
 		// let the consensus turn congestion control down (Tor 0.4.9.12,
 		// tor#41361), and one that obeyed would stand out if it did.
@@ -76,11 +86,19 @@ public final class CongestionControlParameters {
 		ewmaSs = param(c, "cc_ewma_ss", 2, 2, Integer.MAX_VALUE);
 		rttResetPct = param(c, "cc_rtt_reset_pct", 100, 0, 100);
 
-		vegasAlpha = param(c, "cc_vegas_alpha_exit", 2 * OUTBUF_CELLS, 0, 1000);
-		vegasBeta = param(c, "cc_vegas_beta_exit", 4 * OUTBUF_CELLS, 0, 1000);
-		vegasGamma = param(c, "cc_vegas_gamma_exit", 3 * OUTBUF_CELLS, 0, 1000);
-		vegasDelta = param(c, "cc_vegas_delta_exit", 6 * OUTBUF_CELLS, 0, Integer.MAX_VALUE);
-		ssCwndCap = param(c, "cc_sscap_exit", 500, 100, Integer.MAX_VALUE);
+		if(onionPath) {
+			vegasAlpha = param(c, "cc_vegas_alpha_onion", 3 * OUTBUF_CELLS, 0, 1000);
+			vegasBeta = param(c, "cc_vegas_beta_onion", 7 * OUTBUF_CELLS, 0, 1000);
+			vegasGamma = param(c, "cc_vegas_gamma_onion", 5 * OUTBUF_CELLS, 0, 1000);
+			vegasDelta = param(c, "cc_vegas_delta_onion", 9 * OUTBUF_CELLS, 0, Integer.MAX_VALUE);
+			ssCwndCap = param(c, "cc_sscap_onion", 600, 100, Integer.MAX_VALUE);
+		} else {
+			vegasAlpha = param(c, "cc_vegas_alpha_exit", 2 * OUTBUF_CELLS, 0, 1000);
+			vegasBeta = param(c, "cc_vegas_beta_exit", 4 * OUTBUF_CELLS, 0, 1000);
+			vegasGamma = param(c, "cc_vegas_gamma_exit", 3 * OUTBUF_CELLS, 0, 1000);
+			vegasDelta = param(c, "cc_vegas_delta_exit", 6 * OUTBUF_CELLS, 0, Integer.MAX_VALUE);
+			ssCwndCap = param(c, "cc_sscap_exit", 500, 100, Integer.MAX_VALUE);
+		}
 		ssCwndMax = param(c, "cc_ss_max", 5000, 500, Integer.MAX_VALUE);
 		cwndFullGap = param(c, "cc_cwnd_full_gap", 1, 0, Short.MAX_VALUE);
 		cwndFullMinPct = param(c, "cc_cwnd_full_minpct", 75, 0, 100);
@@ -89,6 +107,23 @@ public final class CongestionControlParameters {
 		xoffClient = param(c, "cc_xoff_client", 500, 1, 10000) * RELAY_PAYLOAD_SIZE;
 		xoffExit = param(c, "cc_xoff_exit", 500, 1, 10000) * RELAY_PAYLOAD_SIZE;
 		xonRateBytes = param(c, "cc_xon_rate", 500, 1, 5000) * RELAY_PAYLOAD_SIZE;
+	}
+
+	private final ConsensusDocument consensus;
+	private final boolean onionPath;
+
+	/**
+	 * The parameters for the virtual hop to an onion service: Tor's onion
+	 * path Vegas parameters, or the exit ones for a single onion service,
+	 * as Tor does (CC_PATH_ONION and CC_PATH_ONION_SOS).
+	 */
+	public CongestionControlParameters forOnionService(boolean singleOnionService) {
+		return new CongestionControlParameters(consensus, ccAlg, !singleOnionService);
+	}
+
+	/** Whether these are the parameters of an onion service path. */
+	boolean isOnionPath() {
+		return onionPath;
 	}
 
 	/* For tests: the defaults, with Vegas turned on as on the current network */
@@ -120,7 +155,7 @@ public final class CongestionControlParameters {
 	 * Whether a sendme_inc given by an exit in its ntor-v3 reply is within a
 	 * factor of 2 of the consensus value, as Tor requires.
 	 */
-	boolean isAcceptableSendmeIncrement(int value) {
+	public boolean isAcceptableSendmeIncrement(int value) {
 		return value > 0 && value <= 2 * sendmeInc && value >= sendmeInc / 2;
 	}
 }
