@@ -11,14 +11,16 @@ import com.subgraph.orchid.crypto.TorCreateFastKeyAgreement;
 import com.subgraph.orchid.crypto.TorKeyAgreement;
 import com.subgraph.orchid.crypto.TorMessageDigest;
 import com.subgraph.orchid.crypto.TorNTorKeyAgreement;
+import com.subgraph.orchid.crypto.TorNTorV3KeyAgreement;
 import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.logging.Logger;
 
 /**
  * Builds a circuit hop by hop.
  *
- * Every hop is created with the ntor handshake: the first one with a CREATE2
- * cell, the others with RELAY_EXTEND2.  The TAP handshake (CREATE, EXTEND) is
+ * Every hop is created with the ntor handshake, or with ntor-v3 to ask the
+ * relay for congestion control: the first one with a CREATE2 cell, the
+ * others with RELAY_EXTEND2.  The TAP handshake (CREATE, EXTEND) is
  * no longer accepted by relays (proposal 350) and is not implemented.  The
  * only exception is a first hop whose ntor onion key is not known yet, such
  * as a fallback directory or a bridge contacted before its descriptor is
@@ -59,11 +61,19 @@ public class CircuitExtender {
     }
 
     private CircuitNode createNtorTo(Router targetRouter) {
-        logger.debug("Creating first hop to "+ targetRouter + " with CREATE2 (ntor)");
-        final TorNTorKeyAgreement kex = new TorNTorKeyAgreement(targetRouter.getIdentityHash(), targetRouter.getNTorOnionKey());
+        final CongestionControlParameters cc = congestionControlFor(targetRouter);
+        final TorKeyAgreement kex;
+        if(cc != null) {
+            logger.debug("Creating first hop to "+ targetRouter + " with CREATE2 (ntor-v3)");
+            kex = new TorNTorV3KeyAgreement(targetRouter.getEd25519Identity(), targetRouter.getNTorOnionKey(),
+                    TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, CircuitExtensions.congestionControlRequest());
+        } else {
+            logger.debug("Creating first hop to "+ targetRouter + " with CREATE2 (ntor)");
+            kex = new TorNTorKeyAgreement(targetRouter.getIdentityHash(), targetRouter.getNTorOnionKey());
+        }
         final byte[] onionskin = kex.createOnionSkin();
         final Cell cell = CellImpl.createCell(circuit.getCircuitId(), Cell.CREATE2);
-        cell.putShort(HANDSHAKE_TYPE_NTOR);
+        cell.putShort((cc != null) ? HANDSHAKE_TYPE_NTOR_V3 : HANDSHAKE_TYPE_NTOR);
         cell.putShort(onionskin.length);
         cell.putByteArray(onionskin);
         circuit.sendCell(cell);
@@ -75,7 +85,10 @@ public class CircuitExtender {
         }
         final byte[] reply = new byte[length];
         response.getByteArray(reply);
-        return appendFirstHop(targetRouter, kex, reply);
+        final CircuitNode node = appendFirstHop(targetRouter, kex, reply);
+        NTorCircuitExtender.enableCongestionControl(node, cc,
+                NTorCircuitExtender.negotiatedSendmeIncrement(kex, cc, targetRouter), targetRouter);
+        return node;
     }
 
     private CircuitNode createFastTo(Router targetRouter) {
@@ -120,10 +133,14 @@ public class CircuitExtender {
     /**
      * Extend the circuit to <code>targetRouter</code>.
      *
+     * Since 2.11.0 every hop, not only the exit, is asked for congestion
+     * control (with ntor-v3) when the relay supports it (Relay=4 and
+     * FlowCtrl=2, and an Ed25519 identity), as Tor does since 0.4.9.12
+     * (TROVE-2026-033): a client that used ntor-v3 with the exit only
+     * stood out to its guards and middle relays.
+     *
      * @param exitHop Whether this hop is the exit of a circuit for the
-     *        applications' streams.  Like Tor, Orchid asks only that hop
-     *        for congestion control, when the consensus turns it on and
-     *        the relay supports it (Relay=4 for ntor-v3 and FlowCtrl=2).
+     *        applications' streams; no longer used.
      */
     CircuitNode extendTo(Router targetRouter, boolean exitHop) {
         if(circuit.getCircuitLength() == 0) {
@@ -132,7 +149,7 @@ public class CircuitExtender {
         if(targetRouter.getNTorOnionKey() == null) {
             throw new TorException("Cannot extend to "+ targetRouter.getNickname() + ": no ntor onion key known");
         }
-        final CongestionControlParameters cc = exitHop ? congestionControlFor(targetRouter) : null;
+        final CongestionControlParameters cc = congestionControlFor(targetRouter);
         final NTorCircuitExtender nce = new NTorCircuitExtender(this, targetRouter, cc);
         return nce.extendTo();
     }

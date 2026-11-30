@@ -210,13 +210,19 @@ class FakeRelay implements Connection {
 
 	private void processCreate2(Cell cell) {
 		final Hop hop = hops.get(0);
-		if(cell.getShort() != CircuitExtender.HANDSHAKE_TYPE_NTOR) {
-			throw new IllegalStateException("Unexpected CREATE2 handshake type");
-		}
+		final int type = cell.getShort();
+		hop.handshakeType = type;
 		final byte[] onionskin = new byte[cell.getShort()];
 		cell.getByteArray(onionskin);
 		final byte[] km = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
-		final byte[] reply = ntorServer(hop, onionskin, km);
+		final byte[] reply;
+		if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR) {
+			reply = ntorServer(hop, onionskin, km);
+		} else if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR_V3) {
+			reply = ntorV3Server(hop, onionskin, km);
+		} else {
+			throw new IllegalStateException("Unexpected CREATE2 handshake type "+ type);
+		}
 		hop.state = relaySideState(km);
 		final Cell created = CellImpl.createCell(circuitId, Cell.CREATED2);
 		created.putShort(reply.length);

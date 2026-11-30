@@ -22,8 +22,8 @@ import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.TorException;
 
 /**
- * Congestion control (proposal 324) on the exit hop: negotiated with
- * ntor-v3, a SENDME every sendme_inc (31) cells, a congestion window, and
+ * Congestion control (proposal 324), with every hop since 2.11.0:
+ * negotiated with ntor-v3, a SENDME every sendme_inc (31) cells, a congestion window, and
  * XON/XOFF instead of stream SENDMEs.  Against {@link FakeRelay}.
  */
 public class CongestionControlTest {
@@ -108,11 +108,34 @@ public class CongestionControlTest {
 		final CircuitImpl circuit = buildExitCircuit(relay);
 		relay.drain();
 		assertNull(relay.getFailure());
-		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR, relay.hops.get(1).handshakeType);
 		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR_V3, relay.hops.get(EXIT).handshakeType);
 		assertTrue(exitNode(circuit).usesCongestionControl());
 		assertEquals(31, exitNode(circuit).sendmeIncrement());
+	}
+
+	/* As Tor 0.4.9.12 (TROVE-2026-033): with every hop that supports it */
+	@Test(timeout = 20000)
+	public void testEveryHopNegotiatesCongestionControl() throws InterruptedException {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = buildExitCircuit(relay);
+		relay.drain();
+		assertNull(relay.getFailure());
+		for(int i = 0; i < 3; i++) {
+			assertEquals("hop "+ i, CircuitExtender.HANDSHAKE_TYPE_NTOR_V3, relay.hops.get(i).handshakeType);
+			assertTrue("hop "+ i, circuit.getNodeList().get(i).usesCongestionControl());
+		}
+	}
+
+	@Test(timeout = 20000)
+	public void testHopWithoutNtorV3InTheMiddleUsesNtor() throws InterruptedException {
+		final FakeRelay relay = new FakeRelay(3);
+		relay.hops.get(1).protocols = "FlowCtrl=1-2 Link=4-5 Relay=1-3";
+		final CircuitImpl circuit = buildExitCircuit(relay);
+		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR_V3, relay.hops.get(0).handshakeType);
+		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR, relay.hops.get(1).handshakeType);
+		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR_V3, relay.hops.get(EXIT).handshakeType);
 		assertFalse(circuit.getNodeList().get(1).usesCongestionControl());
+		assertTrue(exitNode(circuit).usesCongestionControl());
 	}
 
 	@Test(timeout = 20000)
@@ -171,7 +194,7 @@ public class CongestionControlTest {
 	}
 
 	@Test(timeout = 20000)
-	public void testNonExitCircuitUsesNtor() throws InterruptedException {
+	public void testCircuitsOtherThanExitCircuitsNegotiateToo() throws InterruptedException {
 		final FakeRelay relay = new FakeRelay(3);
 		final CircuitImpl circuit = CircuitExtenderTest.buildingCircuit(relay);
 		final CircuitExtender extender = new CircuitExtender(circuit);
@@ -179,7 +202,7 @@ public class CongestionControlTest {
 		extender.createFirstHop(relay.router(0));
 		extender.extendTo(relay.router(1));
 		extender.extendTo(relay.router(2));
-		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR, relay.hops.get(EXIT).handshakeType);
+		assertEquals(CircuitExtender.HANDSHAKE_TYPE_NTOR_V3, relay.hops.get(EXIT).handshakeType);
 	}
 
 	/* Circuit windows */

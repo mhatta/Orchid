@@ -59,7 +59,10 @@ public final class CongestionControlParameters {
 	}
 
 	private CongestionControlParameters(ConsensusDocument c, int ccAlgOverride) {
-		ccAlg = (ccAlgOverride >= 0) ? ccAlgOverride : param(c, "cc_alg", CC_ALG_SENDME, 0, 3);
+		// With a consensus, Vegas whatever cc_alg says: Tor clients no longer
+		// let the consensus turn congestion control down (Tor 0.4.9.12,
+		// tor#41361), and one that obeyed would stand out if it did.
+		ccAlg = (ccAlgOverride >= 0) ? ccAlgOverride : ((c != null) ? CC_ALG_VEGAS : CC_ALG_SENDME);
 		sendmeInc = param(c, "cc_sendme_inc", TLS_RECORD_MAX_CELLS, 1, 255);
 		cwndInit = param(c, "cc_cwnd_init", 4 * TLS_RECORD_MAX_CELLS, TLS_RECORD_MAX_CELLS, 10000);
 		cwndMin = param(c, "cc_cwnd_min", 2 * TLS_RECORD_MAX_CELLS, TLS_RECORD_MAX_CELLS, 1000);
@@ -105,9 +108,9 @@ public final class CongestionControlParameters {
 	}
 
 	/**
-	 * Whether the consensus turns congestion control on with an algorithm
-	 * that Orchid implements.  Tor implements Westwood and NOLA too, but the
-	 * network has only ever used Vegas.
+	 * Whether to ask for congestion control (with Vegas): with a consensus,
+	 * always, since 2.11.0; without one, never.  The consensus' cc_alg is
+	 * ignored, as by Tor 0.4.9.12 and later clients.
 	 */
 	public boolean isVegasEnabled() {
 		return ccAlg == CC_ALG_VEGAS;

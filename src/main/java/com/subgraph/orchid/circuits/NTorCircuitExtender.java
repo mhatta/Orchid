@@ -110,13 +110,17 @@ public class NTorCircuitExtender {
         if(!kex.deriveKeysFromHandshakeResponse(payload, keyMaterial, verifyDigest)) {
             throw new TorException("Handshake with "+ router.getNickname() + " failed: bad authentication in RELAY_EXTENDED2");
         }
-        final int sendmeInc = negotiatedSendmeIncrement();
+        final int sendmeInc = negotiatedSendmeIncrement(kex, congestionControl, router);
         final CircuitNode node = extender.createNewNode(router, keyMaterial, verifyDigest);
+        enableCongestionControl(node, congestionControl, sendmeInc, router);
+        return node;
+    }
+
+    static void enableCongestionControl(CircuitNode node, CongestionControlParameters params, int sendmeInc, Router router) {
         if(sendmeInc > 0) {
-            ((CircuitNodeImpl) node).enableCongestionControl(congestionControl, sendmeInc);
+            ((CircuitNodeImpl) node).enableCongestionControl(params, sendmeInc);
             logger.debug("Congestion control with "+ router.getNickname() +", SENDME every "+ sendmeInc +" cells");
         }
-        return node;
     }
 
     /*
@@ -125,7 +129,7 @@ public class NTorCircuitExtender {
      * circuit then uses the fixed window).  A value too far from the
      * consensus fails the circuit, as in Tor.
      */
-    private int negotiatedSendmeIncrement() {
+    static int negotiatedSendmeIncrement(TorKeyAgreement kex, CongestionControlParameters congestionControl, Router router) {
         if(congestionControl == null) {
             return 0;
         }

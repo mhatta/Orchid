@@ -338,12 +338,14 @@ public interface TorConfig {
 	void setWarnUnsafeSocks(boolean value);
 
 	/**
-	 * Whether to use congestion control (proposal 324) on exit circuits
-	 * when the consensus turns it on and the exit supports it: the
-	 * circuit's window then follows the measured round trip time instead
-	 * of being fixed at 1000 cells, and streams use XON/XOFF instead of
-	 * stream SENDMEs.  On by default, as in Tor, which does not let it be
-	 * turned off; turn it off only to compare.
+	 * Whether to use congestion control (proposal 324): it is asked for,
+	 * with the ntor-v3 handshake, from every hop of every circuit that
+	 * supports it (since 2.11.0; 2.10.0 asked only the exit, when the
+	 * consensus turned it on).  The circuit's window then follows the
+	 * measured round trip time instead of being fixed at 1000 cells, and
+	 * streams use XON/XOFF instead of stream SENDMEs.  On by default, as
+	 * in Tor, which does not let it be turned off; turn it off only to
+	 * compare, since a client without it stands out to every relay.
 	 *
 	 * @since 2.10.0
 	 */
