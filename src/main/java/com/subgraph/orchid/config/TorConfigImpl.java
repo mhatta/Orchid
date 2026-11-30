@@ -1,11 +1,14 @@
 package com.subgraph.orchid.config;
 
+import com.subgraph.orchid.transport.Transport;
 import com.subgraph.orchid.Tor;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.IPv4Address;
 import com.subgraph.orchid.logging.SafeLogging;
 
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Locale;
 import java.io.File;
 import java.util.ArrayList;
 import java.nio.charset.StandardCharsets;
@@ -576,4 +579,21 @@ public class TorConfigImpl implements TorConfig {
     public void addBridge(IPv4Address address, int port, HexDigest fingerprint) {
         bridgeLines.add(new TorConfigBridgeLine(address, port, fingerprint));
     }
+
+    @Override
+    public void addBridge(String bridgeLine) {
+        bridgeLines.add(TorConfigBridgeLine.parse(bridgeLine));
+    }
+
+    @Override
+    public void registerTransport(Transport transport) {
+        transports.put(transport.getName().toLowerCase(Locale.ROOT), transport);
+    }
+
+    @Override
+    public Transport getTransport(String name) {
+        return (name == null) ? null : transports.get(name.toLowerCase(Locale.ROOT));
+    }
+
+    private final Map<String, Transport> transports = new ConcurrentHashMap<String, Transport>();
 }

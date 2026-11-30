@@ -1,5 +1,6 @@
 package com.subgraph.orchid.circuits.guards;
 
+import java.util.Map;
 import java.util.Collections;
 import java.util.Set;
 
@@ -22,9 +23,28 @@ public class BridgeRouterImpl implements BridgeRouter {
 	
 	private volatile String cachedCountryCode;
 	
+	private final String transport;
+	private final Map<String, String> transportArguments;
+
 	BridgeRouterImpl(IPv4Address address, int port) {
+		this(address, port, null, Collections.<String, String>emptyMap());
+	}
+
+	BridgeRouterImpl(IPv4Address address, int port, String transport, Map<String, String> transportArguments) {
 		this.address = address;
 		this.port = port;
+		this.transport = transport;
+		this.transportArguments = transportArguments;
+	}
+
+	@Override
+	public String getTransportName() {
+		return transport;
+	}
+
+	@Override
+	public Map<String, String> getTransportArguments() {
+		return transportArguments;
 	}
 	
 	public IPv4Address getAddress() {

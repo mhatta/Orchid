@@ -1,5 +1,6 @@
 package com.subgraph.orchid.connections;
 
+import java.net.Socket;
 import java.io.IOException;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
@@ -196,6 +197,20 @@ public class ConnectionSocketFactory {
 		} catch (IOException e) {
 			throw new TorException(e);
 		}
+	}
+
+	/**
+	 * A TLS socket over a socket that a pluggable transport connected.
+	 * The host is the bridge's address, so no server name is sent, as on a
+	 * direct connection.
+	 */
+	SSLSocket createLayeredSocket(Socket transportSocket, String host, int port) throws IOException {
+		final SSLSocketFactory factory = newContextPerSocket ? createSSLContext().getSocketFactory() : socketFactory;
+		final SSLSocket socket = (SSLSocket) factory.createSocket(transportSocket, host, port, true);
+		socket.setEnabledProtocols(protocols);
+		socket.setEnabledCipherSuites(cipherSuites);
+		socket.setUseClientMode(true);
+		return socket;
 	}
 
 	String[] getEnabledCipherSuites() {

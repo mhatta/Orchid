@@ -1,5 +1,6 @@
 package com.subgraph.orchid.connections;
 
+import java.net.Socket;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,6 +22,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import javax.net.ssl.SSLSocket;
 
+import com.subgraph.orchid.transport.Transport;
+import com.subgraph.orchid.BridgeRouter;
 import com.subgraph.orchid.Cell;
 import com.subgraph.orchid.Circuit;
 import com.subgraph.orchid.Connection;
@@ -62,7 +65,10 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
     private final static Cell connectionClosedSentinel = CellImpl.createCell(0, 0);
 
     private final TorConfig config;
-    private final SSLSocket socket;
+    /* Replaced by a TLS socket over the transport's socket when the router is a bridge with a pluggable transport */
+    private volatile SSLSocket socket;
+    /* For bridges with a pluggable transport; null in tests */
+    private final ConnectionSocketFactory layeredSocketFactory;
     private InputStream input;
     private OutputStream output;
     private final Router router;
@@ -144,6 +150,11 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
     }
 
     public ConnectionImpl(TorConfig config, SSLSocket socket, Router router, TorInitializationTracker tracker, boolean isDirectoryConnection, TrafficCounter trafficCounter) {
+        this(config, socket, router, tracker, isDirectoryConnection, trafficCounter, null);
+    }
+
+    ConnectionImpl(TorConfig config, SSLSocket socket, Router router, TorInitializationTracker tracker, boolean isDirectoryConnection, TrafficCounter trafficCounter, ConnectionSocketFactory layeredSocketFactory) {
+        this.layeredSocketFactory = layeredSocketFactory;
         this.config = config;
         this.trafficCounter = trafficCounter;
         this.socket = socket;
@@ -335,7 +346,12 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
             }
         }
 
-        socket.connect(routerToSocketAddress(router), DEFAULT_CONNECT_TIMEOUT);
+        final String transportName = (router instanceof BridgeRouter) ? ((BridgeRouter) router).getTransportName() : null;
+        if(transportName == null) {
+            socket.connect(routerToSocketAddress(router), DEFAULT_CONNECT_TIMEOUT);
+        } else {
+            connectThroughTransport(transportName);
+        }
 
         if(initializationTracker != null) {
             if(isDirectoryConnection) {
@@ -343,6 +359,32 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
             } else {
                 initializationTracker.notifyEvent(Tor.BOOTSTRAP_STATUS_HANDSHAKE_OR);
             }
+        }
+    }
+
+    /*
+     * A bridge with a pluggable transport: the transport connects, and the
+     * TLS of the link runs over its socket.
+     */
+    private void connectThroughTransport(String transportName) throws IOException {
+        final Transport transport = config.getTransport(transportName);
+        if(transport == null) {
+            throw new IOException("the pluggable transport \""+ transportName +"\" of this bridge is not registered");
+        }
+        if(layeredSocketFactory == null) {
+            throw new IOException("no TLS socket factory for pluggable transports");
+        }
+        final InetSocketAddress address = (InetSocketAddress) routerToSocketAddress(router);
+        final Socket raw = transport.connect(address, ((BridgeRouter) router).getTransportArguments(), DEFAULT_CONNECT_TIMEOUT);
+        if(raw == null || !raw.isConnected()) {
+            throw new IOException("the pluggable transport \""+ transportName +"\" did not connect");
+        }
+        final SSLSocket unused = socket;
+        socket = layeredSocketFactory.createLayeredSocket(raw, address.getAddress().getHostAddress(), address.getPort());
+        unused.close();
+        if(isClosed) {
+            socket.close();
+            throw new IOException("connection closed");
         }
     }
 

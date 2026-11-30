@@ -73,7 +73,7 @@ public class ConnectionTimeoutTest {
 		t.start();
 	}
 
-	private static SSLServerSocket relayLikeTlsServer() throws Exception {
+	static SSLServerSocket relayLikeTlsServer() throws Exception {
 		final KeyStore ks = KeyStore.getInstance("PKCS12");
 		ks.load(new ByteArrayInputStream(java.util.Base64.getDecoder().decode(ConnectionSocketFactoryTest.RELAY_KEYSTORE_BASE64)), "orchid".toCharArray());
 		final KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());

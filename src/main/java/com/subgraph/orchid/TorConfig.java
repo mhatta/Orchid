@@ -444,6 +444,42 @@ public interface TorConfig {
 	List<TorConfigBridgeLine> getBridges();
 	void addBridge(IPv4Address address, int port);
 	void addBridge(IPv4Address address, int port, HexDigest fingerprint);
+
+	/**
+	 * Add a bridge from a bridge line, as given by BridgeDB or Tor
+	 * Browser: <code>[transport] IPv4:port [fingerprint] [key=value
+	 * ...]</code>, with or without the word "Bridge".  A bridge with a
+	 * pluggable transport is reached through the {@link
+	 * com.subgraph.orchid.transport.Transport} registered under that name.
+	 * The default implementation throws UnsupportedOperationException.
+	 *
+	 * @throws IllegalArgumentException If the line cannot be parsed; see
+	 *         {@link TorConfigBridgeLine#parse(String)}.
+	 * @since 2.11.0
+	 */
+	default void addBridge(String bridgeLine) {
+		throw new UnsupportedOperationException("addBridge(String)");
+	}
+
+	/**
+	 * Register a pluggable transport, replacing one of the same name.  The
+	 * default implementation throws UnsupportedOperationException.
+	 *
+	 * @since 2.11.0
+	 */
+	default void registerTransport(com.subgraph.orchid.transport.Transport transport) {
+		throw new UnsupportedOperationException("registerTransport");
+	}
+
+	/**
+	 * The transport registered under this name (in any case), or null.  The
+	 * default implementation returns null.
+	 *
+	 * @since 2.11.0
+	 */
+	default com.subgraph.orchid.transport.Transport getTransport(String name) {
+		return null;
+	}
 	
 	enum AutoBoolValue { TRUE, FALSE, AUTO }
 }

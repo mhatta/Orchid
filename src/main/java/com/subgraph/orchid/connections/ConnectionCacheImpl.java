@@ -48,7 +48,7 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
 
         public ConnectionImpl call() throws Exception {
             final SSLSocket socket = factory.createSocket();
-            final ConnectionImpl conn = new ConnectionImpl(config, socket, router, initializationTracker, isDirectoryConnection, trafficCounter);
+            final ConnectionImpl conn = new ConnectionImpl(config, socket, router, initializationTracker, isDirectoryConnection, trafficCounter, factory);
             pendingConnections.add(conn);
             try {
                 if(isClosed) {

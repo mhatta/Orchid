@@ -188,7 +188,11 @@ public class Bridges {
     }
 
     private BridgeRouterImpl createBridgeFromLine(TorConfigBridgeLine line) {
-        final BridgeRouterImpl bridge = new BridgeRouterImpl(line.getAddress(), line.getPort());
+        final BridgeRouterImpl bridge = new BridgeRouterImpl(line.getAddress(), line.getPort(), line.getTransport(), line.getArguments());
+        if(line.getTransport() != null && config.getTransport(line.getTransport()) == null) {
+            logger.warn("A bridge line names the pluggable transport \""+ line.getTransport()
+                    +"\", which is not registered: that bridge cannot be used");
+        }
         if(line.getFingerprint() != null) {
             bridge.setIdentity(line.getFingerprint());
         }
