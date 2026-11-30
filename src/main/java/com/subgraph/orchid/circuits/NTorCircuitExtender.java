@@ -96,7 +96,7 @@ public class NTorCircuitExtender {
     private CircuitNode processExtended2(RelayCell cell) {
         final int payloadLength = cell.getShort();
         if(payloadLength > cell.cellBytesRemaining()) {
-            throw new TorException("Incorrect payload length value in RELAY_EXTENED2 cell");
+            throw new TorException("Incorrect payload length value in RELAY_EXTENDED2 cell");
         }
         byte[] payload = new byte[payloadLength];
         cell.getByteArray(payload);
@@ -108,7 +108,7 @@ public class NTorCircuitExtender {
         final byte[] keyMaterial = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
         final byte[] verifyDigest = new byte[TorMessageDigest.TOR_DIGEST_SIZE];
         if(!kex.deriveKeysFromHandshakeResponse(payload, keyMaterial, verifyDigest)) {
-            throw new TorException("Handshake with "+ router.getNickname() + " failed: bad authentication in RELAY_EXTENED2");
+            throw new TorException("Handshake with "+ router.getNickname() + " failed: bad authentication in RELAY_EXTENDED2");
         }
         final int sendmeInc = negotiatedSendmeIncrement();
         final CircuitNode node = extender.createNewNode(router, keyMaterial, verifyDigest);

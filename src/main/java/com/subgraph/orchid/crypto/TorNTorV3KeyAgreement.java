@@ -60,6 +60,7 @@ public class TorNTorV3KeyAgreement implements TorKeyAgreement {
 	private final byte[] encryptedClientMessage;
 
 	private byte[] serverMessage;
+	private boolean used;
 
 	public TorNTorV3KeyAgreement(byte[] ed25519Identity, byte[] ntorOnionKey, byte[] verification, byte[] clientMessage) {
 		this(ed25519Identity, ntorOnionKey, verification, clientMessage, generateSecretKey());
@@ -123,6 +124,9 @@ public class TorNTorV3KeyAgreement implements TorKeyAgreement {
 	 * available from {@link #getServerMessage()} afterwards.
 	 */
 	public boolean deriveKeysFromHandshakeResponse(byte[] reply, byte[] keyMaterialOut, byte[] verifyHashOut) {
+		if(used) {
+			throw new IllegalStateException("ntor-v3 handshake already completed");
+		}
 		serverMessage = null;
 		if(reply == null || reply.length < PUB_KEY_LEN + DIGEST_LEN) {
 			throw new TorException("ntor-v3 handshake reply is too short: "+ ((reply == null) ? 0 : reply.length) +" bytes");
@@ -150,7 +154,16 @@ public class TorNTorV3KeyAgreement implements TorKeyAgreement {
 		}
 		Arrays.fill(encKey, (byte) 0);
 		Arrays.fill(keySeed, (byte) 0);
+		Arrays.fill(verify, (byte) 0);
 		Arrays.fill(yx, (byte) 0);
+		if(bad) {
+			Arrays.fill(keyMaterialOut, (byte) 0);
+			Arrays.fill(verifyHashOut, (byte) 0);
+		}
+		// One handshake per key: forget the ephemeral secret and B^x now
+		used = true;
+		Arrays.fill(secretKey_x, (byte) 0);
+		Arrays.fill(bx, (byte) 0);
 		return !bad;
 	}
 

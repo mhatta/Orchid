@@ -102,6 +102,11 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         return (circuitManager == null) ? null : circuitManager.getTrafficCounter();
     }
 
+    /** The receive budget of the circuit manager, or null in tests without one. */
+    ReceiveBudget getReceiveBudget() {
+        return (circuitManager == null) ? null : circuitManager.getReceiveBudget();
+    }
+
     /** The path chooser of the circuit manager, or null in tests without one. */
     CircuitPathChooser getPathChooser() {
         return (circuitManager == null) ? null : circuitManager.getPathChooser();
@@ -354,6 +359,20 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         circuitManager.removeActiveCircuit(this);
     }
 
+
+    /**
+     * Close the circuit because the client is short of memory: DESTROY
+     * with reason RESOURCELIMIT, as Tor's out-of-memory handler sends.
+     */
+    void destroyForResourceLimit(String reason) {
+        if(io != null) {
+            io.sendDestroyCell(Cell.ERROR_RESOURCELIMIT);
+            io.destroyCircuit(reason);
+        }
+        if(circuitManager != null) {
+            circuitManager.removeActiveCircuit(this);
+        }
+    }
 
     public void removeStream(StreamImpl stream) {
         io.removeStream(stream);

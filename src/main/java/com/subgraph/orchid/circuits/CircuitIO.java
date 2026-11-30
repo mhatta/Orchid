@@ -436,9 +436,29 @@ public class CircuitIO implements DashboardRenderable {
                 streamLock.unlock();
             }
             if(!accepted) {
-                rejectCell(cell, "stream cell "+ RelayCellImpl.commandToDescription(cell.getRelayCommand()) +" outside the stream window"
-                        + (stream.usesFlowControl() ? " or against flow control" : ""));
+                final String why = stream.getRejection();
+                rejectCell(cell, "stream cell "+ RelayCellImpl.commandToDescription(cell.getRelayCommand())
+                        + ((why != null) ? ": "+ why : " outside the stream window"
+                        + (stream.usesFlowControl() ? " or against flow control" : "")));
+                return;
             }
+            enforceReceiveBudget();
+        }
+    }
+
+    /*
+     * Without the stream lock held, since the stream to cut off may be on
+     * another circuit, whose lock its reading thread may hold.
+     */
+    private void enforceReceiveBudget() {
+        final ReceiveBudget budget = circuit.getReceiveBudget();
+        if(budget == null) {
+            return;
+        }
+        final long total = budget.getTotal();
+        final StreamImpl largest = budget.takeLargestIfOver();
+        if(largest != null) {
+            largest.closeCircuitForMemory(total);
         }
     }
 

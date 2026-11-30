@@ -97,6 +97,28 @@ public class TorNTorV3KeyAgreementTest {
 	}
 
 	@Test
+	public void testRefusedReplyLeavesNoKeys() {
+		final TorNTorV3KeyAgreement kex = new TorNTorV3KeyAgreement(ID, B, VER, CM, x.clone());
+		final byte[] reply = SERVER_HANDSHAKE.clone();
+		reply[40] ^= 1;
+		final byte[] km = new byte[72];
+		final byte[] kh = new byte[20];
+		Arrays.fill(km, (byte) 1);
+		Arrays.fill(kh, (byte) 1);
+		assertFalse(kex.deriveKeysFromHandshakeResponse(reply, km, kh));
+		assertArrayEquals(new byte[72], km);
+		assertArrayEquals(new byte[20], kh);
+	}
+
+	@Test(expected = IllegalStateException.class)
+	public void testOneHandshakePerKey() {
+		final TorNTorV3KeyAgreement kex = new TorNTorV3KeyAgreement(ID, B, VER, CM, x.clone());
+		assertTrue(kex.deriveKeysFromHandshakeResponse(SERVER_HANDSHAKE, new byte[72], new byte[20]));
+		// The ephemeral secret is gone
+		kex.deriveKeysFromHandshakeResponse(SERVER_HANDSHAKE, new byte[72], new byte[20]);
+	}
+
+	@Test
 	public void testTamperedServerMessageIsRefused() {
 		final TorNTorV3KeyAgreement kex = new TorNTorV3KeyAgreement(ID, B, VER, CM, x.clone());
 		final byte[] reply = SERVER_HANDSHAKE.clone();

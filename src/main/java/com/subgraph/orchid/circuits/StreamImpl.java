@@ -62,6 +62,17 @@ public class StreamImpl implements Stream, DashboardRenderable {
     private int xonsReceived;
     private final static int XON_XOFF_COUNT_SCALE_AT = 200;
     private final static long TOTAL_SENT_SCALE_AT = 10L << 20;
+    /*
+     * After XOFF the exit may still send what it had in flight: at most its
+     * congestion window, which slow start caps at cc_ss_max (5000 cells,
+     * 2.4 MiB).  An exit that sends 8 MiB more than made us send XOFF does
+     * not obey it.
+     */
+    final static long MAX_UNREAD_AFTER_XOFF = 8L << 20;
+    /* Warn of unexplained XON/XOFF once per stream: an exit could send them by the thousand */
+    private boolean flowWarned;
+    /* Why addInputCell() last returned false, for the log */
+    private String rejection;
 
     /* For log messages: "[Directory]", or the exit target as SafeLogging allows. */
     private volatile String streamTarget = "";
@@ -163,6 +174,12 @@ public class StreamImpl implements Stream, DashboardRenderable {
             }
             inputStream.addInputCell(cell);
             if(flowControl) {
+                final int unread = inputStream.available();
+                noteUnread(unread);
+                if(isXoffSent() && unread > flowParameters.xoffClient + MAX_UNREAD_AFTER_XOFF) {
+                    rejection = "more than "+ (MAX_UNREAD_AFTER_XOFF >> 20) +" MiB of data after XOFF";
+                    return false;
+                }
                 considerSendingXoff();
             } else {
                 considerSendingSendme();
@@ -188,7 +205,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
             scaleFlowControlCounts(xoffsReceived);
             xoffsReceived++;
             if(totalBytesSent < (long) flowParameters.xoffExit * xoffsReceived) {
-                logger.warn("Got more XOFF than the data sent explains on "+ this);
+                warnFlowOnce("XOFF");
             }
             xoffReceived = true;
             logger.debug("XOFF received on "+ this);
@@ -213,7 +230,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
             xonsReceived++;
             final long limit = Math.min(flowParameters.xoffExit, flowParameters.xonRateBytes);
             if(totalBytesSent < limit * xonsReceived) {
-                logger.warn("Got more XON than the data sent explains on "+ this);
+                warnFlowOnce("XON");
             }
             if(xoffReceived) {
                 xoffReceived = false;
@@ -222,6 +239,40 @@ public class StreamImpl implements Stream, DashboardRenderable {
             }
         }
         return true;
+    }
+
+    /* Called with windowLock held */
+    private void warnFlowOnce(String what) {
+        if(flowWarned) {
+            logger.debug("Got more "+ what +" than the data sent explains on "+ this);
+            return;
+        }
+        flowWarned = true;
+        logger.warn("Got more "+ what +" than the data sent explains on "+ this +" (further ones are logged at debug level)");
+    }
+
+    /** Why {@link #addInputCell} last returned false, or null. */
+    String getRejection() {
+        return rejection;
+    }
+
+    /* Tell the receive budget what this stream holds unread (flow control only) */
+    private void noteUnread(int unread) {
+        final ReceiveBudget budget = circuit.getReceiveBudget();
+        if(budget != null && flowControl) {
+            budget.update(this, isClosed ? 0 : unread);
+        }
+    }
+
+    /*
+     * The streams of the client hold more data unread than the budget
+     * allows and this one holds the most: close its circuit.  Called
+     * without the locks of any circuit held.
+     */
+    void closeCircuitForMemory(long total) {
+        logger.warn("Closing circuit "+ circuit +": the streams hold "+ (total >> 20)
+                + " MiB unread, more than the limit, and "+ this +" holds the most");
+        circuit.destroyForResourceLimit("out of memory for unread data");
     }
 
     /* Called with windowLock held: halve the counts, as Tor does, so that old data does not excuse new signals */
@@ -268,7 +319,11 @@ public class StreamImpl implements Stream, DashboardRenderable {
      * again.  The rate field is 0: no advice.
      */
     void inputDrained(int unread) {
-        if(!flowControl || unread > 0) {
+        if(!flowControl) {
+            return;
+        }
+        noteUnread(unread);
+        if(unread > 0) {
             return;
         }
         synchronized(windowLock) {
@@ -374,6 +429,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
         inputStream.close();
         outputStream.close();
+        noteUnread(0);
         circuit.removeStream(this);
         if(autoclose) {
             circuit.markForClose();

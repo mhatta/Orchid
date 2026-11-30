@@ -360,6 +360,31 @@ public interface TorConfig {
 	boolean getCircuitPadding();
 	void setCircuitPadding(boolean value);
 
+	/** The default of {@link #getMaxUnreadBytes()}: 64 MiB. */
+	long DEFAULT_MAX_UNREAD_BYTES = 64L << 20;
+
+	/**
+	 * The most data, in bytes, that the streams on circuits with
+	 * congestion control may hold unread in all.  With congestion control
+	 * Orchid only asks the exit to stop sending (XOFF) when the
+	 * application does not read; an exit that does not stop is cut off
+	 * when one stream holds 8 MiB more than made it send XOFF, and when the
+	 * streams together hold more than this, the circuit of the stream
+	 * holding the most is closed, as Tor does when it is short of memory.
+	 * The default is {@link #DEFAULT_MAX_UNREAD_BYTES}; the default
+	 * implementation returns it.
+	 *
+	 * @since 2.11.0
+	 */
+	default long getMaxUnreadBytes() {
+		return DEFAULT_MAX_UNREAD_BYTES;
+	}
+
+	/** See {@link #getMaxUnreadBytes()}.  The default implementation throws UnsupportedOperationException. */
+	default void setMaxUnreadBytes(long bytes) {
+		throw new UnsupportedOperationException("setMaxUnreadBytes");
+	}
+
 	boolean getClientRejectInternalAddress();
 	void setClientRejectInternalAddress(boolean value);
 	

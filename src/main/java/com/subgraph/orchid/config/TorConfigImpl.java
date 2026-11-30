@@ -88,6 +88,7 @@ public class TorConfigImpl implements TorConfig {
     private boolean safeLogging;
     private volatile boolean warnUnsafeSocks;
     private volatile boolean congestionControl;
+    private volatile long maxUnreadBytes = DEFAULT_MAX_UNREAD_BYTES;
     private volatile boolean circuitPadding;
     private boolean clientRejectInternalAddress;
     private boolean handshakeV3Enabled;
@@ -467,6 +468,19 @@ public class TorConfigImpl implements TorConfig {
 
     public void setCongestionControl(boolean value) {
         congestionControl = value;
+    }
+
+    @Override
+    public long getMaxUnreadBytes() {
+        return maxUnreadBytes;
+    }
+
+    @Override
+    public void setMaxUnreadBytes(long bytes) {
+        if(bytes <= 0) {
+            throw new IllegalArgumentException("maxUnreadBytes must be positive: "+ bytes);
+        }
+        maxUnreadBytes = bytes;
     }
 
     public boolean getWarnUnsafeSocks() {

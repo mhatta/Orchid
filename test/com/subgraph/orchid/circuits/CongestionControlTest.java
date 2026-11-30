@@ -31,7 +31,7 @@ public class CongestionControlTest {
 	private final static int PAYLOAD = Cell.CELL_LEN - RelayCell.HEADER_SIZE;
 
 	/* Build a three hop circuit whose last hop is an exit hop, with Vegas on */
-	private static CircuitImpl buildExitCircuit(FakeRelay relay) {
+	static CircuitImpl buildExitCircuit(FakeRelay relay) {
 		return buildExitCircuit(relay, CongestionControlParameters.vegasDefaults());
 	}
 
@@ -331,6 +331,28 @@ public class CongestionControlTest {
 		assertEquals(0, xon.getByte());		// version
 		assertEquals(0, xon.getInt());		// no rate advice
 		assertNull(circuit.getDestroyReason());
+	}
+
+	@Test(timeout = 60000)
+	public void testAnExitThatIgnoresXoffIsCutOff() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = buildExitCircuit(relay);
+		final StreamImpl stream = circuit.createNewStream();
+		final int id = stream.getStreamId();
+		final int xoffCells = CongestionControlParameters.vegasDefaults().xoffClient / PAYLOAD + 1;
+		final int allowedAfter = (int) (StreamImpl.MAX_UNREAD_AFTER_XOFF / PAYLOAD);
+		for(int i = 0; i < xoffCells + allowedAfter - 1; i++) {
+			relay.sendBackward(EXIT, RelayCell.RELAY_DATA, id, new byte[PAYLOAD]);
+		}
+		relay.drain();
+		assertTrue(stream.isXoffSent());
+		assertNull(circuit.getDestroyReason());
+		for(int i = 0; i < 3; i++) {
+			relay.sendBackward(EXIT, RelayCell.RELAY_DATA, id, new byte[PAYLOAD]);
+		}
+		relay.drain();
+		assertNotNull(circuit.getDestroyReason());
+		assertTrue(circuit.getDestroyReason(), circuit.getDestroyReason().contains("after XOFF"));
 	}
 
 	@Test(timeout = 30000)

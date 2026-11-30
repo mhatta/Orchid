@@ -105,6 +105,12 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	TrafficCounter getTrafficCounter() {
 		return trafficCounter;
 	}
+
+	/** The unread data of the streams on this manager's circuits with congestion control. */
+	ReceiveBudget getReceiveBudget() {
+		return receiveBudget;
+	}
+	private final ReceiveBudget receiveBudget;
 	private final HiddenServiceManager hiddenServiceManager;
 	private final ReentrantLock lock = Threading.lock("circuitManager");
 
@@ -117,6 +123,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	public CircuitManagerImpl(TorConfig config, DirectoryDownloaderImpl directoryDownloader, Directory directory, ConnectionCache connectionCache, TorInitializationTracker initializationTracker, TrafficCounter trafficCounter) {
 		this.config = config;
 		this.trafficCounter = trafficCounter;
+		this.receiveBudget = new ReceiveBudget(config);
 		this.directory = directory;
 		this.connectionCache = connectionCache;
 		this.pathChooser = CircuitPathChooser.create(config, directory);
