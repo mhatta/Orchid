@@ -61,6 +61,7 @@ public class SocksPortListenerImpl implements SocksPortListener {
     private final Set<Integer> httpTunnelPorts = new HashSet<Integer>();
     private final Map<Integer, AcceptTask> acceptThreads = new HashMap<Integer, AcceptTask>();
     private final ProxyCounters counters = new ProxyCounters();
+    private final ProxySessions sessions = new ProxySessions();
 
     /*
      * How often the accept loop of a caller's server socket looks whether
@@ -237,19 +238,47 @@ public class SocksPortListenerImpl implements SocksPortListener {
     }
 
     private Runnable newClientSocket(final Socket s, final Handshake handshake, boolean httpTunnel) {
-        final Runnable task = httpTunnel
-                ? new HttpTunnelClientTask(config, s, circuitManager, handshake, counters)
-                : new SocksClientTask(config, s, circuitManager, handshake, counters);
+        final Runnable task;
+        if(httpTunnel) {
+            final HttpTunnelClientTask t = new HttpTunnelClientTask(config, s, circuitManager, handshake, counters);
+            t.setSessions(sessions);
+            task = t;
+        } else {
+            final SocksClientTask t = new SocksClientTask(config, s, circuitManager, handshake, counters);
+            t.setSessions(sessions);
+            task = t;
+        }
+        sessions.opened(s);
         return new Runnable() {
             public void run() {
                 try {
                     task.run();
                 } finally {
+                    sessions.closed(s);
                     handshake.run();
                     clientSlots.release();
                 }
             }
         };
+    }
+
+    @Override
+    public int closeConnections(String profile) {
+        final int n = sessions.close(profile);
+        if(n > 0) {
+            logger.debug("Closed "+ n +" proxy connections"+ ((profile == null) ? "" : " of a profile"));
+        }
+        return n;
+    }
+
+    /* For tests */
+    int openConnectionCount() {
+        return sessions.openCount();
+    }
+
+    @Override
+    public Set<String> takeIsolationKeys(String profile) {
+        return sessions.takeKeys(profile);
     }
 
     @Override

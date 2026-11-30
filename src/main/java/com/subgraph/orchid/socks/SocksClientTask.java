@@ -16,6 +16,12 @@ public class SocksClientTask implements Runnable {
 	
     private final TorConfig config;
     private final Socket socket;
+    /* Set by the listener; null in tests */
+    private volatile ProxySessions sessions;
+
+    void setSessions(ProxySessions sessions) {
+        this.sessions = sessions;
+    }
     private final CircuitManager circuitManager;
     /* Called once the request has been read: see SocksPortListenerImpl.Handshake. */
     private final Runnable requestRead;
@@ -117,6 +123,9 @@ public class SocksClientTask implements Runnable {
             }
             final boolean refuse = request.isAddressOnly() && ProxyAuthentication.refuseAddressOnly(config);
             counters.record(request.getProfile(), request.isAddressOnly(), refuse);
+            if(sessions != null) {
+                sessions.request(socket, request.getProfile(), request.getStreamIsolationKey());
+            }
             if(refuse) {
                 logger.info("SOCKS request with an address only refused (SafeSocks)");
                 request.sendError(false);

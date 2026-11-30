@@ -72,5 +72,28 @@ public interface SocksPortListener {
 		return false;
 	}
 
+	/**
+	 * Close the connections that the proxy ports serve for a password
+	 * profile (ProxyStatistics.NO_PROFILE for those without a profile's
+	 * password), or all of them if <code>profile</code> is null.  Returns
+	 * how many were closed.  The default implementation closes none.
+	 *
+	 * @since 2.11.0
+	 */
+	default int closeConnections(String profile) {
+		return 0;
+	}
+
+	/**
+	 * The stream isolation keys that a profile's streams have used since
+	 * the last call, which forgets them.  The default implementation
+	 * returns an empty set.
+	 *
+	 * @since 2.11.0
+	 */
+	default java.util.Set<String> takeIsolationKeys(String profile) {
+		return java.util.Collections.emptySet();
+	}
+
 	void stop();
 }

@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 
+import com.subgraph.orchid.HiddenServiceCircuit;
 import com.subgraph.orchid.Circuit;
 import com.subgraph.orchid.CircuitBuildHandler;
 import com.subgraph.orchid.CircuitInfo;
@@ -446,6 +447,38 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	@Override
 	public long newIdentity() {
 		return newIdentityLimiter.request();
+	}
+
+	/**
+	 * A new identity for the streams with these isolation keys only: the
+	 * exit circuits claimed for one of them take no new streams, and the
+	 * onion service circuits kept for them are forgotten.  Not limited in
+	 * rate, unlike {@link #newIdentity()}.  Returns how many circuits were
+	 * retired.
+	 */
+	@Override
+	public int newIdentityForIsolationKeys(Set<String> keys) {
+		if(keys.isEmpty()) {
+			return 0;
+		}
+		int retired = 0;
+		for(Circuit c: getCircuitsByFilter(null)) {
+			if(c instanceof ExitCircuitImpl) {
+				final String k = ((ExitCircuitImpl) c).getClaimedIsolationKey();
+				if(keys.contains((k == null) ? "" : k)) {
+					((CircuitImpl) c).retire();
+					retired++;
+				}
+			}
+		}
+		for(HiddenServiceCircuit c: hiddenServiceManager.forgetCircuits(keys)) {
+			if(c instanceof CircuitImpl) {
+				((CircuitImpl) c).retire();
+				retired++;
+			}
+		}
+		logger.info("New identity for a profile: "+ retired +" circuits will take no new streams");
+		return retired;
 	}
 
 	private void applyNewIdentity() {

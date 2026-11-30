@@ -183,6 +183,23 @@ public class HiddenServiceManager {
         }
     }
 
+    /**
+     * Forget the rendezvous circuits kept for these isolation keys ("" for
+     * the null key), for a new identity of some streams only, and return
+     * them.  The descriptors stay.
+     */
+    public List<HiddenServiceCircuit> forgetCircuits(java.util.Set<String> keys) {
+        final List<HiddenService> services;
+        synchronized(hiddenServices) {
+            services = new ArrayList<HiddenService>(hiddenServices.values());
+        }
+        final List<HiddenServiceCircuit> forgotten = new ArrayList<HiddenServiceCircuit>();
+        for(HiddenService hs: services) {
+            forgotten.addAll(hs.forgetCircuits(keys));
+        }
+        return forgotten;
+    }
+
     HiddenService getHiddenServiceForOnion(String onion) throws OpenFailedException {
         final HSV3Address address = parseAddress(onion);
         synchronized(hiddenServices) {

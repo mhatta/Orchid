@@ -232,4 +232,28 @@ public class SocksPortListenerTest {
 			own.close();
 		}
 	}
+
+	@Test(timeout = 20000)
+	public void testCloseConnectionsClosesOpenClients() throws Exception {
+		listener.addListeningPort(port);
+		final Socket client = connectLoopback();
+		client.getOutputStream().write(5);	// SOCKS 5, and nothing more yet
+		client.getOutputStream().flush();
+		for(int i = 0; i < 200 && listener.openConnectionCount() == 0; i++) {
+			Thread.sleep(10);
+		}
+		assertEquals(1, listener.openConnectionCount());
+		assertEquals(0, listener.closeConnections("some profile"));
+		assertEquals(1, listener.closeConnections(null));
+		try {
+			assertEquals(-1, client.getInputStream().read());
+		} catch(IOException reset) {
+			// closed either way
+		}
+		for(int i = 0; i < 200 && listener.openConnectionCount() > 0; i++) {
+			Thread.sleep(10);
+		}
+		assertEquals(0, listener.openConnectionCount());
+		client.close();
+	}
 }

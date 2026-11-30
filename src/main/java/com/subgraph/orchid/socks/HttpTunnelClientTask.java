@@ -45,6 +45,12 @@ final class HttpTunnelClientTask implements Runnable {
     private final CircuitManager circuitManager;
     private final Runnable requestRead;
     private final ProxyCounters counters;
+    /* Set by the listener; null in tests */
+    private volatile ProxySessions sessions;
+
+    void setSessions(ProxySessions sessions) {
+        this.sessions = sessions;
+    }
 
     HttpTunnelClientTask(TorConfig config, Socket socket, CircuitManager circuitManager, Runnable requestRead) {
         this(config, socket, circuitManager, requestRead, new ProxyCounters());
@@ -107,6 +113,9 @@ final class HttpTunnelClientTask implements Runnable {
             }
             final boolean refuse = request.isAddressOnly() && !request.ipv6 && ProxyAuthentication.refuseAddressOnly(config);
             counters.record(request.profile, request.isAddressOnly(), refuse);
+            if(sessions != null) {
+                sessions.request(socket, request.profile, SocksRequest.isolationKeyFor(config, request.isolationKey, request.host));
+            }
             if(request.ipv6) {
                 throw new HttpError(400, "Bad Request", "IPv6 addresses are not supported.");
             }

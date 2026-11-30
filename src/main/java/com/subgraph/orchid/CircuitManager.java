@@ -43,6 +43,17 @@ public interface CircuitManager {
 	}
 
 	/**
+	 * A new identity for the streams with these stream isolation keys
+	 * only: see {@link TorClient#newIdentity(String)}.  Returns how many
+	 * circuits were retired.  The default implementation retires none.
+	 *
+	 * @since 2.11.0
+	 */
+	default int newIdentityForIsolationKeys(java.util.Set<String> keys) {
+		return 0;
+	}
+
+	/**
 	 * Whether Orchid is dormant: see {@link TorClient#isDormant()}.  The
 	 * default implementation returns false.
 	 *

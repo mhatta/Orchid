@@ -428,6 +428,50 @@ public class TorClient {
      *
      * @since 2.10.0
      */
+    /**
+     * Pause the proxy ports as {@link #setProxyPaused(boolean)} does and,
+     * if <code>closeOpen</code>, also close the connections they are
+     * serving, so that nothing passes through the proxy any more.
+     *
+     * @since 2.11.0
+     */
+    public void setProxyPaused(boolean paused, boolean closeOpen) {
+        setProxyPaused(paused);
+        if(paused && closeOpen) {
+            socksListener.closeConnections(null);
+        }
+    }
+
+    /**
+     * Close the connections that the proxy ports are serving for a
+     * password profile of {@link TorConfig#setSocksPasswords(java.util.Map)}
+     * ({@link ProxyStatistics#NO_PROFILE} for those without a profile's
+     * password), or all of them if <code>profile</code> is null: for
+     * example when the profile was removed or its password changed, since
+     * a change of password only applies to new connections.  Returns how
+     * many connections were closed.
+     *
+     * @since 2.11.0
+     */
+    public int closeProxyConnections(String profile) {
+        return socksListener.closeConnections(profile);
+    }
+
+    /**
+     * A new identity for one password profile only: the circuits its
+     * streams used take no new streams, and its onion service circuits
+     * are forgotten.  The streams of other profiles keep their circuits.
+     * Unlike {@link #newIdentity()}, this is not limited in rate and does
+     * not forget onion service descriptors.  Returns how many circuits
+     * were retired.
+     *
+     * @since 2.11.0
+     */
+    public int newIdentity(String profile) {
+        ensureStarted();
+        return circuitManager.newIdentityForIsolationKeys(socksListener.takeIsolationKeys(profile));
+    }
+
     public boolean isProxyPaused() {
         return socksListener.isPaused();
     }

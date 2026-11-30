@@ -1,5 +1,7 @@
 package com.subgraph.orchid.circuits.hs;
 
+import java.util.List;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
@@ -161,6 +163,22 @@ public class HiddenService {
 	 */
 	synchronized void discardCircuit(HiddenServiceCircuit dead) {
 		circuits.values().remove(dead);
+	}
+
+	/* For a new identity of some streams: forget their circuits, and return them */
+	List<HiddenServiceCircuit> forgetCircuits(java.util.Set<String> keys) {
+		final List<HiddenServiceCircuit> forgotten = new ArrayList<HiddenServiceCircuit>();
+		synchronized(this) {
+			final java.util.Iterator<Map.Entry<String, HiddenServiceCircuit>> it = circuits.entrySet().iterator();
+			while(it.hasNext()) {
+				final Map.Entry<String, HiddenServiceCircuit> e = it.next();
+				if(keys.contains((e.getKey() == null) ? "" : e.getKey())) {
+					forgotten.add(e.getValue());
+					it.remove();
+				}
+			}
+		}
+		return forgotten;
 	}
 
 	/* For a new identity: the next stream fetches the descriptor again on a new circuit. */
