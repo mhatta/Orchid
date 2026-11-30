@@ -22,18 +22,23 @@ addresses of 56 characters), implemented from [rend-spec v3](https://spec.torpro
 including client authorization (restricted discovery).  Version 2 onion services were
 removed from the Tor network in 2021 and are no longer supported.
 
-Since 2.10.0, as Tor does, Orchid uses **congestion control** (TOR_VEGAS,
-[proposal 324](https://spec.torproject.org/proposals/324-rtt-congestion-control.html))
-on exit circuits, negotiated with the exit in the **ntor-v3** handshake
-([proposal 332](https://spec.torproject.org/proposals/332-ntor-v3-with-extra-data.html)),
-with XON/XOFF stream flow control; runs the client side of the **padding
-machines of onion service circuits**
+As Tor does, Orchid uses **congestion control** (TOR_VEGAS,
+[proposal 324](https://spec.torproject.org/proposals/324-rtt-congestion-control.html)),
+negotiated in the **ntor-v3** handshake
+([proposal 332](https://spec.torproject.org/proposals/332-ntor-v3-with-extra-data.html))
+with every hop that supports it (since 2.11.0; 2.10.0 used it with exits
+only) and with onion services that offer it, with XON/XOFF stream flow
+control that advises the application's read rate; runs the client side of
+the **padding machines of onion service circuits**
 ([proposal 302](https://spec.torproject.org/proposals/302-padding-machines-for-onion-clients.html));
-and sends RELAY_EARLY cells as Tor does.
+and sends RELAY_EARLY cells as Tor does.  It checks the protocols that the
+network requires of clients (`TorClient#getMissingRequiredProtocols()`).
 
 Orchid does not yet speak some newer parts of the protocol that Tor and Arti
 use: Counter Galois Onion relay encryption, conflux, proof of work for onion
-services, and pluggable transports other than plain bridges.  Relays and
+services, and consensus diffs; and it ships no pluggable transport
+(bridge lines with one are accepted, and an implementation of
+`com.subgraph.orchid.transport.Transport` can be registered for them).  Relays and
 network observers can therefore tell an Orchid client from a Tor client, and
 there are far fewer Orchid users to blend in with: the anonymity set is
 smaller than Tor's.  Use Tor Browser where that matters.
@@ -169,7 +174,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:2.10.0'
+    implementation 'org.mhatta:orchid:2.11.0'
 }
 ```
 
@@ -177,7 +182,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>2.10.0</version>
+  <version>2.11.0</version>
 </dependency>
 ```
 
@@ -188,6 +193,22 @@ one if another dependency brings it in.  Gradle detects the conflict by
 itself; with Maven, add an `<exclusion>` for `org.bitcoinj:orchid`.
 
 The Orchid Tor client exposes a SocketFactory that can be used within a JVM application. The Android sample in [samples/android](samples/android) shows one way to use it, and [this Stack Overflow discussion](https://stackoverflow.com/questions/29171643/java-tor-lib-how-to-setup-orchid-tor-lib-with-java) has more examples.
+
+### Options from a file, bridge lines, timeouts
+
+Applications that keep Orchid's options in a file, such as the I2P plugin,
+can apply them with `TorConfigProperties` (since 2.11.0): a properties file
+(`circuitBuildTimeout=60 seconds`) or a torrc-like file (`UseBridges 1`,
+`Bridge ...`), with Tor's option names in any case.  Unknown and bad options
+are returned as a list to log.
+
+```java
+List<String> problems = TorConfigProperties.apply(client.getConfig(), properties);
+```
+
+`TorConfig#addBridge(String)` takes a bridge line as BridgeDB gives it,
+transport and arguments included.  The sockets of the socket factory honour
+`setSoTimeout()`, and so do streams (`Stream#setReadTimeout()`).
 
 ### Traffic counters
 
@@ -283,7 +304,13 @@ is a small app that does all of the following.  An app that embeds it should:
 * **Pause instead of closing the port**: `TorClient#setProxyPaused(true)`
   (since 2.10.0) keeps the ports bound but resets every new connection, so
   that the apps set up to use the proxy fail at once and no other app can
-  take the port.
+  take the port.  `setProxyPaused(true, true)` (since 2.11.0) also closes
+  the connections already open.
+* **Change passwords cleanly**: a new password only applies to new
+  connections.  When the app removes a profile or makes a new password for
+  it, `TorClient#closeProxyConnections(profile)` closes what the old one
+  opened, and `TorClient#newIdentity(profile)` (both since 2.11.0) gives that
+  profile new circuits without disturbing the others.
 * **Test on a device or an emulator**: the sample's instrumented test
   (`gradlew connectedDebugAndroidTest` in `samples/android`) checks that a
   request through Orchid reaches check.torproject.org from Tor.
