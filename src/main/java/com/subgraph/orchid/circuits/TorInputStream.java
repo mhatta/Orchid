@@ -39,6 +39,21 @@ public class TorInputStream extends InputStream {
 	
 	/** Set when close() is called on this stream */
 	@GuardedBy("lock") private boolean isClosed;
+
+	/* SO_TIMEOUT: milliseconds a read may wait for data, 0 for ever */
+	private volatile int readTimeoutMillis;
+
+	/** How long a read may wait for data, in milliseconds; 0 waits for ever. */
+	void setReadTimeout(int millis) {
+		if(millis < 0) {
+			throw new IllegalArgumentException("negative timeout");
+		}
+		readTimeoutMillis = millis;
+	}
+
+	int getReadTimeout() {
+		return readTimeoutMillis;
+	}
 	
 	TorInputStream(Stream stream) {
 		this.stream = stream;
@@ -228,8 +243,18 @@ public class TorInputStream extends InputStream {
 	@GuardedBy("lock")
 	private RelayCell getNextCell() throws IOException {
 		try {
+			final int timeout = readTimeoutMillis;
+			final long deadline = (timeout > 0) ? System.nanoTime() + timeout * 1000000L : 0;
 			while(incomingCells.isEmpty()) {
-				lock.wait();
+				if(timeout <= 0) {
+					lock.wait();
+				} else {
+					final long left = deadline - System.nanoTime();
+					if(left <= 0) {
+						throw new java.net.SocketTimeoutException("Read timed out");
+					}
+					lock.wait(Math.max(1, left / 1000000L));
+				}
 			}
 			return incomingCells.remove();
 		} catch (InterruptedException e) {

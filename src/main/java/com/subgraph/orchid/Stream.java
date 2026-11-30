@@ -34,6 +34,24 @@ public interface Stream {
 	InputStream getInputStream();
 
 	/**
+	 * How long a read from {@link #getInputStream()} may wait for data,
+	 * in milliseconds, as Socket#setSoTimeout(): a read that waits longer
+	 * throws java.net.SocketTimeoutException, and the stream stays usable.
+	 * 0, the default, waits for ever.  The default implementation throws
+	 * UnsupportedOperationException.
+	 *
+	 * @since 2.11.0
+	 */
+	default void setReadTimeout(int millis) {
+		throw new UnsupportedOperationException("setReadTimeout");
+	}
+
+	/** See {@link #setReadTimeout(int)}.  The default implementation returns 0. @since 2.11.0 */
+	default int getReadTimeout() {
+		return 0;
+	}
+
+	/**
 	 * Returns an {@link OutputStream} for receiving data from this stream.
 	 * 
 	 * @return An {@link OutputStream} for receiving data from this stream.

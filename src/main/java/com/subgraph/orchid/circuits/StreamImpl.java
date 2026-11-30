@@ -116,6 +116,16 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
     }
 
+    @Override
+    public void setReadTimeout(int millis) {
+        inputStream.setReadTimeout(millis);
+    }
+
+    @Override
+    public int getReadTimeout() {
+        return inputStream.getReadTimeout();
+    }
+
     /** Whether this stream uses XON/XOFF (its circuit uses congestion control). */
     boolean usesFlowControl() {
         return flowControl;

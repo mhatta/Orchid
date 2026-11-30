@@ -512,4 +512,24 @@ public class CongestionControlTest {
 		assertFalse(sos.isOnionPath());
 		assertEquals(exit.vegasAlpha, sos.vegasAlpha);
 	}
+
+	@Test(timeout = 20000)
+	public void testReadTimeout() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = buildExitCircuit(relay);
+		final StreamImpl stream = circuit.createNewStream();
+		stream.setReadTimeout(200);
+		assertEquals(200, stream.getReadTimeout());
+		final long start = System.nanoTime();
+		try {
+			stream.getInputStream().read();
+			fail("no data, yet read returned");
+		} catch(java.net.SocketTimeoutException expected) {
+		}
+		assertTrue(System.nanoTime() - start >= 150 * 1000000L);
+		// Still usable
+		relay.sendBackward(EXIT, RelayCell.RELAY_DATA, stream.getStreamId(), new byte[] { 42 });
+		relay.drain();
+		assertEquals(42, stream.getInputStream().read());
+	}
 }

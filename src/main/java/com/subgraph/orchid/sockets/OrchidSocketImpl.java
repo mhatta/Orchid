@@ -37,8 +37,20 @@ public class OrchidSocketImpl extends SocketImpl {
 		this.fd = new FileDescriptor();
 	}
 
+	/* SO_TIMEOUT, applied to the stream's input */
+	private volatile int readTimeout;
+
 	public void setOption(int optID, Object value) throws SocketException {
-		// Ignored.
+		// SO_TIMEOUT is honoured (since 2.11.0); the others are ignored.
+		if(optID == SocketOptions.SO_TIMEOUT && value instanceof Integer) {
+			readTimeout = Math.max(0, (Integer) value);
+			streamLock.lock();
+			final Stream s = stream;
+			streamLock.unlock();
+			if(s != null) {
+				s.setReadTimeout(readTimeout);
+			}
+		}
 	}
 
 	public Object getOption(int optID) throws SocketException {
@@ -47,7 +59,7 @@ public class OrchidSocketImpl extends SocketImpl {
 		} else if(optID == SocketOptions.TCP_NODELAY) {
 			return Boolean.TRUE;
 		} else if(optID == SocketOptions.SO_TIMEOUT) {
-			return 0;
+			return readTimeout;
 		} else {
 			return 0;
 		}
@@ -142,6 +154,7 @@ public class OrchidSocketImpl extends SocketImpl {
 		} else {
 			this.stream = stream;
 			streamLock.unlock();
+			stream.setReadTimeout(readTimeout);
 		}
 	}
 
