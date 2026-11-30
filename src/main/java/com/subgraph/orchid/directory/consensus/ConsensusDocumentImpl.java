@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.ConsensusDocument;
 import com.subgraph.orchid.DirectoryServer;
 import com.subgraph.orchid.KeyCertificate;
@@ -84,6 +85,20 @@ public class ConsensusDocumentImpl implements ConsensusDocument {
     void setDistDelaySeconds(int seconds) { distDelaySeconds = seconds; }
     void setVoteDelaySeconds(int seconds) { voteDelaySeconds = seconds; }
     void addClientVersion(String version) { clientVersions.add(version); }
+    void setRecommendedClientProtocols(ProtocolVersions p) { recommendedClientProtocols = p; }
+    void setRequiredClientProtocols(ProtocolVersions p) { requiredClientProtocols = p; }
+    private ProtocolVersions recommendedClientProtocols = ProtocolVersions.NONE;
+    private ProtocolVersions requiredClientProtocols = ProtocolVersions.NONE;
+
+    @Override
+    public ProtocolVersions getRecommendedClientProtocols() {
+        return recommendedClientProtocols;
+    }
+
+    @Override
+    public ProtocolVersions getRequiredClientProtocols() {
+        return requiredClientProtocols;
+    }
     void addServerVersion(String version) { serverVersions.add(version); }
     void addParameter(String name, int value) { parameters.put(name, value); }
     void setSharedRandomPreviousValue(byte[] value) { sharedRandomPreviousValue = value; }

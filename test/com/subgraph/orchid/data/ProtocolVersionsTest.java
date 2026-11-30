@@ -3,6 +3,8 @@ package com.subgraph.orchid.data;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import static org.junit.Assert.assertEquals;
+
 import org.junit.Test;
 
 public class ProtocolVersionsTest {
@@ -45,5 +47,28 @@ public class ProtocolVersionsTest {
 		assertTrue(p.supports("Relay", 63));
 		assertFalse(p.supports("Relay", 64));
 		assertFalse(p.supports("Relay", -1));
+	}
+
+	@Test
+	public void testMissingFrom() {
+		final ProtocolVersions wanted = ProtocolVersions.parse("Relay=2-5 Link=4-5 Conflux=1 Cons=2");
+		final ProtocolVersions have = ProtocolVersions.parse("Relay=2-4 Link=4-5 Cons=1-2");
+		assertEquals("Conflux=1 Relay=5", wanted.missingFrom(have).toProtocolString());
+		assertTrue(have.missingFrom(have).isEmpty());
+		assertTrue(ProtocolVersions.NONE.missingFrom(have).isEmpty());
+	}
+
+	@Test
+	public void testToProtocolString() {
+		assertEquals("Link=1,3-5,7 Relay=2", ProtocolVersions.parse("Relay=2 Link=1,3-5,7").toProtocolString());
+		assertEquals("", ProtocolVersions.NONE.toProtocolString());
+	}
+
+	@Test
+	public void testOrchidSupportsWhatItUses() {
+		assertTrue(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.RELAY, ProtocolVersions.RELAY_NTOR_V3));
+		assertTrue(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.FLOW_CTRL, ProtocolVersions.FLOW_CTRL_CC));
+		assertTrue(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.PADDING, ProtocolVersions.PADDING_HS_SETUP));
+		assertFalse(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.RELAY, 1));
 	}
 }

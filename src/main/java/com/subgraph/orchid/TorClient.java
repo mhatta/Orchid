@@ -10,6 +10,7 @@ import java.util.concurrent.TimeoutException;
 import javax.crypto.Cipher;
 import javax.net.SocketFactory;
 
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.circuits.TorInitializationTracker;
 import com.subgraph.orchid.circuits.path.TorConfigNodeFilter;
 import com.subgraph.orchid.dashboard.Dashboard;
@@ -270,6 +271,32 @@ public class TorClient {
      *
      * @since 2.8.0
      */
+    /**
+     * The protocols of the current consensus' required-client-protocols
+     * line that this version of Orchid does not support: empty normally,
+     * and when there is no consensus yet.  Tor refuses to run when this is
+     * not empty; Orchid logs a warning and goes on, so that the
+     * application can tell the user to update.
+     *
+     * @since 2.11.0
+     */
+    public ProtocolVersions getMissingRequiredProtocols() {
+        final ConsensusDocument c = directory.getCurrentConsensusDocument();
+        return (c == null) ? ProtocolVersions.NONE : c.getRequiredClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT);
+    }
+
+    /**
+     * The same for recommended-client-protocols: what the network would
+     * like clients to support and Orchid does not.  Not empty is not an
+     * error, but a client without them is easier to tell apart.
+     *
+     * @since 2.11.0
+     */
+    public ProtocolVersions getMissingRecommendedProtocols() {
+        final ConsensusDocument c = directory.getCurrentConsensusDocument();
+        return (c == null) ? ProtocolVersions.NONE : c.getRecommendedClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT);
+    }
+
     public TrafficInfo getTrafficInfo() {
         return trafficCounter.getTrafficInfo();
     }

@@ -3,6 +3,7 @@ package com.subgraph.orchid.directory.consensus;
 import java.util.Arrays;
 import java.util.List;
 
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.ConsensusDocument.ConsensusFlavor;
 import com.subgraph.orchid.TorParsingException;
 import com.subgraph.orchid.directory.consensus.ConsensusDocumentParser.DocumentSection;
@@ -85,6 +86,14 @@ public class PreambleSectionParser extends ConsensusDocumentSectionParser {
 			parseParams();
 			break;
 
+		case RECOMMENDED_CLIENT_PROTOCOLS:
+			document.setRecommendedClientProtocols(ProtocolVersions.parse(remainingArguments()));
+			break;
+
+		case REQUIRED_CLIENT_PROTOCOLS:
+			document.setRequiredClientProtocols(ProtocolVersions.parse(remainingArguments()));
+			break;
+
 		case SHARED_RAND_PREVIOUS_VALUE:
 			document.setSharedRandomPreviousValue(parseSharedRandomValue());
 			break;
@@ -99,6 +108,14 @@ public class PreambleSectionParser extends ConsensusDocumentSectionParser {
 		
 	}
 	
+	private String remainingArguments() {
+		final StringBuilder sb = new StringBuilder();
+		while(fieldParser.argumentsRemaining() > 0) {
+			sb.append(fieldParser.parseString()).append(' ');
+		}
+		return sb.toString();
+	}
+
 	private void parseFirstLine(DocumentKeyword keyword) {
 		if(keyword != DocumentKeyword.NETWORK_STATUS_VERSION) 		
 			throw new TorParsingException("network-status-version not found at beginning of consensus document as expected.");

@@ -19,6 +19,8 @@ enum DocumentKeyword {
 	SERVER_VERSIONS("server-versions",  DocumentSection.PREAMBLE,1),
 	KNOWN_FLAGS("known-flags",  DocumentSection.PREAMBLE),
 	PARAMS("params",  DocumentSection.PREAMBLE),
+	RECOMMENDED_CLIENT_PROTOCOLS("recommended-client-protocols", DocumentSection.PREAMBLE),
+	REQUIRED_CLIENT_PROTOCOLS("required-client-protocols", DocumentSection.PREAMBLE),
 	SHARED_RAND_PREVIOUS_VALUE("shared-rand-previous-value", DocumentSection.PREAMBLE, 2),
 	SHARED_RAND_CURRENT_VALUE("shared-rand-current-value", DocumentSection.PREAMBLE, 2),
 	

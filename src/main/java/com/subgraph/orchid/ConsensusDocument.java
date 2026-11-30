@@ -3,6 +3,7 @@ package com.subgraph.orchid;
 import java.util.List;
 import java.util.Set;
 
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.Timestamp;
 
@@ -25,6 +26,28 @@ public interface ConsensusDocument extends Document {
 	int getVoteSeconds();
 	int getDistSeconds();
 	Set<String> getClientVersions();
+
+	/**
+	 * The "recommended-client-protocols" line: what clients should
+	 * support.  Empty if the consensus has none.  The default
+	 * implementation returns an empty set.
+	 *
+	 * @since 2.11.0
+	 */
+	default ProtocolVersions getRecommendedClientProtocols() {
+		return ProtocolVersions.NONE;
+	}
+
+	/**
+	 * The "required-client-protocols" line: Tor refuses to run without
+	 * them.  Empty if the consensus has none.  The default implementation
+	 * returns an empty set.
+	 *
+	 * @since 2.11.0
+	 */
+	default ProtocolVersions getRequiredClientProtocols() {
+		return ProtocolVersions.NONE;
+	}
 	Set<String> getServerVersions();
 	boolean isLive();
 	List<RouterStatus> getRouterStatusEntries();

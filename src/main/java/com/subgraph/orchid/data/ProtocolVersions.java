@@ -3,6 +3,7 @@ package com.subgraph.orchid.data;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * The subprotocol versions that a relay supports (tor-spec, "Subprotocol
@@ -107,7 +108,74 @@ public final class ProtocolVersions {
 		return versions.isEmpty();
 	}
 
+	/**
+	 * The subprotocol versions that Orchid supports as a client, in the
+	 * terms of the consensus' required-client-protocols and
+	 * recommended-client-protocols lines (tor-spec, "Subprotocol
+	 * versioning").  Not Relay=1 (TAP), DirCache=2 (consensus diffs),
+	 * HSIntro=5 (a service's DoS parameters), CGO or conflux.
+	 *
+	 * @since 2.11.0
+	 */
+	public final static ProtocolVersions ORCHID_CLIENT = parse(
+			"Cons=1-2 Desc=1-2 DirCache=1 FlowCtrl=1-2 HSDir=2 HSIntro=4 HSRend=1-2 Link=4-5 Microdesc=1-2 Padding=2 Relay=2-4");
+
+	/**
+	 * The versions listed here that <code>supported</code> lacks, or an
+	 * empty set.  For "required-client-protocols", a non-empty result means
+	 * that Tor would refuse to run.
+	 *
+	 * @since 2.11.0
+	 */
+	public ProtocolVersions missingFrom(ProtocolVersions supported) {
+		final Map<String, Long> missing = new TreeMap<String, Long>();
+		for(Map.Entry<String, Long> e: versions.entrySet()) {
+			final Long have = supported.versions.get(e.getKey());
+			final long lacking = e.getValue() & ~((have == null) ? 0L : have);
+			if(lacking != 0) {
+				missing.put(e.getKey(), lacking);
+			}
+		}
+		return new ProtocolVersions(missing);
+	}
+
+	/** In the form of a "proto" line, protocols sorted by name: "Link=4-5 Relay=2,4". */
+	public String toProtocolString() {
+		final StringBuilder sb = new StringBuilder();
+		for(Map.Entry<String, Long> e: new TreeMap<String, Long>(versions).entrySet()) {
+			if(sb.length() > 0) {
+				sb.append(' ');
+			}
+			sb.append(e.getKey()).append('=').append(rangesOf(e.getValue()));
+		}
+		return sb.toString();
+	}
+
+	private static String rangesOf(long bits) {
+		final StringBuilder sb = new StringBuilder();
+		int v = 0;
+		while(v <= MAX_VERSION) {
+			if((bits & (1L << v)) == 0) {
+				v++;
+				continue;
+			}
+			int end = v;
+			while(end + 1 <= MAX_VERSION && (bits & (1L << (end + 1))) != 0) {
+				end++;
+			}
+			if(sb.length() > 0) {
+				sb.append(',');
+			}
+			sb.append(v);
+			if(end > v) {
+				sb.append('-').append(end);
+			}
+			v = end + 1;
+		}
+		return sb.toString();
+	}
+
 	public String toString() {
-		return "ProtocolVersions"+ versions.keySet();
+		return "ProtocolVersions["+ toProtocolString() +"]";
 	}
 }

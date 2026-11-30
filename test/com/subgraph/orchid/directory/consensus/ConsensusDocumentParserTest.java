@@ -117,6 +117,17 @@ public class ConsensusDocumentParserTest {
 	}
 
 	@Test
+	public void testClientProtocolLines() {
+		final ConsensusDocument doc = parse(consensus("params cc_alg=2")).getDocument();
+		assertTrue(doc.getRecommendedClientProtocols().supports("HSIntro", 4));
+		assertTrue(doc.getRecommendedClientProtocols().supports("DirCache", 2));
+		assertTrue(doc.getRequiredClientProtocols().supports("Relay", 2));
+		// Orchid lacks only consensus diffs among the recommended protocols
+		assertEquals("DirCache=2", doc.getRecommendedClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT).toProtocolString());
+		assertTrue(doc.getRequiredClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT).isEmpty());
+	}
+
+	@Test
 	public void testMalformedParameterIsSkipped() {
 		final BasicDocumentParsingResult<ConsensusDocument> result = parse(consensus("params bad=notanumber cc_alg=2 also*bad=1 weird"));
 		assertTrue("parse failed: "+ result.getMessage(), result.isOkay());

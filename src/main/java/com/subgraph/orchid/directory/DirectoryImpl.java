@@ -28,6 +28,7 @@ import com.subgraph.orchid.TorConfig.AutoBoolValue;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.crypto.TorRandom;
 import com.subgraph.orchid.data.HexDigest;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.data.RandomSet;
 import com.subgraph.orchid.directory.parsing.DocumentParser;
@@ -429,11 +430,38 @@ public class DirectoryImpl implements Directory {
 
         logger.debug("Loaded "+ routersByIdentity.size() +" routers from consensus document");
         currentConsensus = consensus;
+        logMissingProtocols(consensus);
 
         if(!fromCache) {
             storeCurrentConsensus();
         }
         consensusChangedManager.fireEvent(new Event() {});
+    }
+
+    /* What was last logged by logMissingProtocols(), so that each change is logged once */
+    private String lastMissingProtocols = "";
+
+    /*
+     * Tor exits when it lacks a protocol of required-client-protocols and
+     * warns of recommended-client-protocols.  Orchid only warns, since an
+     * application should decide, and the network then sees it as an
+     * outdated client.
+     */
+    private void logMissingProtocols(ConsensusDocument consensus) {
+        final ProtocolVersions required = consensus.getRequiredClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT);
+        final ProtocolVersions recommended = consensus.getRecommendedClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT);
+        final String key = required.toProtocolString() +"|"+ recommended.toProtocolString();
+        if(key.equals(lastMissingProtocols)) {
+            return;
+        }
+        lastMissingProtocols = key;
+        if(!required.isEmpty()) {
+            logger.warn("The Tor network requires protocols that this version of Orchid does not support: "
+                    + required.toProtocolString() +".  Tor would refuse to run; update Orchid.");
+        } else if(!recommended.isEmpty()) {
+            logger.info("The Tor network recommends protocols that this version of Orchid does not support: "
+                    + recommended.toProtocolString());
+        }
     }
 
     private void storeCurrentConsensus() {
