@@ -55,7 +55,7 @@ public class TorInputStream extends InputStream {
 	@Override
 	public int read() throws IOException {
 		final int b = readByte();
-		afterRead();
+		afterRead(b < 0 ? 0 : 1);
 		return b;
 	}
 
@@ -80,7 +80,7 @@ public class TorInputStream extends InputStream {
 
 	public synchronized int read(byte[] b, int off, int len) throws IOException {
 		final int n = readBytes(b, off, len);
-		afterRead();
+		afterRead(n);
 		return n;
 	}
 
@@ -88,9 +88,9 @@ public class TorInputStream extends InputStream {
 	 * Tell the stream how much is left unread, without the lock held: with
 	 * flow control it may send XON, which takes the circuit's send lock.
 	 */
-	private void afterRead() {
+	private void afterRead(int n) {
 		if(stream instanceof StreamImpl) {
-			((StreamImpl) stream).inputDrained(available());
+			((StreamImpl) stream).inputDrained(n, available());
 		}
 	}
 

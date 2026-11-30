@@ -352,7 +352,7 @@ public class CongestionControlTest {
 		assertFalse(stream.isXoffSent());
 		final RelayCell xon = received(relay, EXIT, RelayCell.RELAY_COMMAND_XON, id).get(0);
 		assertEquals(0, xon.getByte());		// version
-		assertEquals(0, xon.getInt());		// no rate advice
+		assertTrue(xon.getInt() != 0);		// the read rate, as Tor sends it
 		assertNull(circuit.getDestroyReason());
 	}
 

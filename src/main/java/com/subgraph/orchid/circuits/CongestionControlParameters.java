@@ -49,6 +49,8 @@ public final class CongestionControlParameters {
 
 	/* Flow control: bytes */
 	final int xoffClient;
+	final int xonChangePct;
+	final int xonEwmaCnt;
 	final int xoffExit;
 	final int xonRateBytes;
 
@@ -107,6 +109,8 @@ public final class CongestionControlParameters {
 		xoffClient = param(c, "cc_xoff_client", 500, 1, 10000) * RELAY_PAYLOAD_SIZE;
 		xoffExit = param(c, "cc_xoff_exit", 500, 1, 10000) * RELAY_PAYLOAD_SIZE;
 		xonRateBytes = param(c, "cc_xon_rate", 500, 1, 5000) * RELAY_PAYLOAD_SIZE;
+		xonChangePct = param(c, "cc_xon_change_pct", 25, 1, 99);
+		xonEwmaCnt = param(c, "cc_xon_ewma_cnt", 2, 2, 100);
 	}
 
 	private final ConsensusDocument consensus;

@@ -54,6 +54,8 @@ public class StreamImpl implements Stream, DashboardRenderable {
      */
     private final boolean flowControl;
     private final CongestionControlParameters flowParameters;
+    /* The application's read rate, advised in XON; guarded by windowLock */
+    private DrainRate drainRate;
     private boolean xoffSent;
     private boolean xoffReceived;
     /* For the checks against XON/XOFF that the bytes we sent cannot explain (dropmark attacks) */
@@ -104,6 +106,14 @@ public class StreamImpl implements Stream, DashboardRenderable {
                 ? ((CircuitNodeImpl) targetNode).getCongestionControlParameters() : null;
         this.flowControl = (p != null);
         this.flowParameters = p;
+        this.drainRate = (p != null) ? new DrainRate(p, DrainRate.SYSTEM_CLOCK) : null;
+    }
+
+    /* For tests: another clock for the drain rate */
+    void setDrainClock(DrainRate.Clock clock) {
+        synchronized(windowLock) {
+            drainRate = (flowParameters != null) ? new DrainRate(flowParameters, clock) : null;
+        }
     }
 
     /** Whether this stream uses XON/XOFF (its circuit uses congestion control). */
@@ -302,40 +312,57 @@ public class StreamImpl implements Stream, DashboardRenderable {
      */
     private void considerSendingXoff() {
         synchronized(windowLock) {
-            if(xoffSent || isClosed || inputStream.available() <= flowParameters.xoffClient) {
+            if(isClosed) {
                 return;
             }
-            xoffSent = true;
-            final RelayCell xoff = circuit.createRelayCell(RelayCell.RELAY_COMMAND_XOFF, streamId, targetNode);
-            xoff.putByte(0);
-            circuit.sendRelayCell(xoff);
-            logger.debug("XOFF sent on "+ this);
+            final int buffered = inputStream.available();
+            if(!xoffSent && buffered > flowParameters.xoffClient) {
+                xoffSent = true;
+                drainRate.xoffSent();
+                final RelayCell xoff = circuit.createRelayCell(RelayCell.RELAY_COMMAND_XOFF, streamId, targetNode);
+                xoff.putByte(0);
+                circuit.sendRelayCell(xoff);
+                logger.debug("XOFF sent on "+ this);
+            }
+            // Data piles up: the application is not reading, which the drain rate should see (as Tor does)
+            if(buffered > DrainRate.MAX_EXPECTED_CELL_BURST * CongestionControlParameters.RELAY_PAYLOAD_SIZE) {
+                decideXon(0, buffered);
+            }
         }
     }
 
+    /* Called with windowLock held */
+    private void decideXon(int nRead, int buffered) {
+        final long rate = drainRate.decideXon(nRead, buffered, xoffSent);
+        if(rate < 0) {
+            return;
+        }
+        final boolean afterXoff = xoffSent;
+        xoffSent = false;
+        final RelayCell xon = circuit.createRelayCell(RelayCell.RELAY_COMMAND_XON, streamId, targetNode);
+        xon.putByte(0);
+        xon.putInt((int) Math.min(rate, 0xFFFFFFFFL));
+        circuit.sendRelayCell(xon);
+        logger.debug((afterXoff ? "XON" : "Advisory XON") +" sent on "+ this +", "+ rate +" KB/s");
+    }
+
     /*
-     * Called by the input stream after the application read, with what is
-     * left unread.  Once it has read everything, XON lets the exit send
-     * again.  The rate field is 0: no advice.
+     * Called by the input stream after the application read nRead bytes,
+     * with what is left unread.  Once it has read everything after XOFF,
+     * XON lets the exit send again; it carries the application's read
+     * rate, and is also sent without XOFF when that rate changes, as Tor
+     * does.
      */
-    void inputDrained(int unread) {
+    void inputDrained(int nRead, int unread) {
         if(!flowControl) {
             return;
         }
         noteUnread(unread);
-        if(unread > 0) {
-            return;
-        }
         synchronized(windowLock) {
-            if(!xoffSent || isClosed) {
+            if(isClosed || nRead <= 0) {
                 return;
             }
-            xoffSent = false;
-            final RelayCell xon = circuit.createRelayCell(RelayCell.RELAY_COMMAND_XON, streamId, targetNode);
-            xon.putByte(0);
-            xon.putInt(0);
-            circuit.sendRelayCell(xon);
-            logger.debug("XON sent on "+ this);
+            decideXon(nRead, unread);
         }
     }
 
