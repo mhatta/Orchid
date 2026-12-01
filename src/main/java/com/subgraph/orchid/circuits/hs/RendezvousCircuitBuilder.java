@@ -86,8 +86,19 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
             rendezvous.markForClose();
             return null;
         }
-        logger.debug("Rendezvous circuit opened for "+ logServiceName());
+        logger.debug("Rendezvous circuit opened for "+ logServiceName() +", "+ describeCongestionControl(congestionControl));
         return hsc;
+    }
+
+    /* For the debug log: whether the circuit to the service uses congestion control, and if not, why */
+    private String describeCongestionControl(CongestionControlParameters congestionControl) {
+        if(congestionControl != null) {
+            return "congestion control with the service, SENDME every "+ serviceDescriptor.getFlowControlSendmeIncrement() +" cells";
+        } else if(!serviceDescriptor.supportsCongestionControl()) {
+            return "no congestion control (the descriptor offers none)";
+        } else {
+            return "no congestion control (none in the consensus)";
+        }
     }
 
     /* Marks a descriptor whose SENDME increment Tor would refuse */
