@@ -142,6 +142,17 @@ public class Bridges {
         }
     }
 	
+    /** How many of these bridge lines have no fingerprint: see TorClient#getBridgesWithoutFingerprint(). */
+    public static int countWithoutFingerprint(List<TorConfigBridgeLine> lines) {
+        int n = 0;
+        for(TorConfigBridgeLine line: lines) {
+            if(line.getFingerprint() == null) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     private List<Runnable> createDownloadTasks() {
         final List<Runnable> tasks = new ArrayList<Runnable>();
         int withoutFingerprint = 0;

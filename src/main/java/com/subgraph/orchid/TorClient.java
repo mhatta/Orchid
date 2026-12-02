@@ -11,6 +11,7 @@ import javax.crypto.Cipher;
 import javax.net.SocketFactory;
 
 import com.subgraph.orchid.data.ProtocolVersions;
+import com.subgraph.orchid.circuits.guards.Bridges;
 import com.subgraph.orchid.circuits.TorInitializationTracker;
 import com.subgraph.orchid.circuits.path.TorConfigNodeFilter;
 import com.subgraph.orchid.dashboard.Dashboard;
@@ -297,6 +298,20 @@ public class TorClient {
     public ProtocolVersions getMissingRecommendedProtocols() {
         final ConsensusDocument c = directory.getCurrentConsensusDocument();
         return (c == null) ? ProtocolVersions.NONE : c.getRecommendedClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT);
+    }
+
+    /**
+     * How many of the configured bridge lines have no fingerprint.  Orchid
+     * trusts whatever relay answers at such a bridge's address on the
+     * first connection, which anyone on the path to it, a censor included,
+     * can impersonate; it says so in the log, but an application that does
+     * not show Orchid's log should tell the user itself.  Bridge lines
+     * handed out by the Tor Project all have one.
+     *
+     * @since 3.0.0
+     */
+    public int getBridgesWithoutFingerprint() {
+        return Bridges.countWithoutFingerprint(config.getBridges());
     }
 
     public TrafficInfo getTrafficInfo() {

@@ -63,4 +63,13 @@ public class BridgeDescriptorTest {
 		b.setIdentity(bridgeKey.getFingerprint());
 		assertFalse(Bridges.isDescriptorOf(b, descriptorWith(null)));
 	}
+
+	@Test
+	public void testBridgeLinesWithoutFingerprintAreCounted() {
+		final java.util.List<com.subgraph.orchid.config.TorConfigBridgeLine> lines = java.util.Arrays.asList(
+				com.subgraph.orchid.config.TorConfigBridgeLine.parse("192.0.2.1:443 0123456789ABCDEF0123456789ABCDEF01234567"),
+				com.subgraph.orchid.config.TorConfigBridgeLine.parse("198.51.100.7:9001"),
+				com.subgraph.orchid.config.TorConfigBridgeLine.parse("Bridge 203.0.113.5:443"));
+		org.junit.Assert.assertEquals(2, Bridges.countWithoutFingerprint(lines));
+	}
 }
