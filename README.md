@@ -31,17 +31,32 @@ only) and with onion services that offer it, with XON/XOFF stream flow
 control that advises the application's read rate; runs the client side of
 the **padding machines of onion service circuits**
 ([proposal 302](https://spec.torproject.org/proposals/302-padding-machines-for-onion-clients.html));
-and sends RELAY_EARLY cells as Tor does.  It checks the protocols that the
-network requires of clients (`TorClient#getMissingRequiredProtocols()`).
+and sends RELAY_EARLY cells as Tor does.  Like Tor, it refuses to carry
+streams while the network requires protocols of clients that it lacks
+(since 3.0.0; `TorConfig#setRequireClientProtocols(false)` turns that off,
+and `TorClient#getMissingRequiredProtocols()` says what is missing).
+
+Where plain bridges are blocked, Orchid reaches bridges through
+**WebTunnel** (since 3.0.0), the pluggable transport that looks like a visit
+to a web site; see [Bridges](#bridges) below.
 
 Orchid does not yet speak some newer parts of the protocol that Tor and Arti
 use: Counter Galois Onion relay encryption, conflux, proof of work for onion
-services, and consensus diffs; and it ships no pluggable transport
-(bridge lines with one are accepted, and an implementation of
-`com.subgraph.orchid.transport.Transport` can be registered for them).  Relays and
-network observers can therefore tell an Orchid client from a Tor client, and
-there are far fewer Orchid users to blend in with: the anonymity set is
-smaller than Tor's.  Use Tor Browser where that matters.
+services, and consensus diffs; and of the pluggable transports it has only
+WebTunnel (others can be plugged in through
+`com.subgraph.orchid.transport.Transport`).  Relays and network observers can
+therefore tell an Orchid client from a Tor client, and there are far fewer
+Orchid users to blend in with: the anonymity set is smaller than Tor's.  Use
+Tor Browser where that matters.
+
+| Difference from Tor | Who can see it |
+|---|---|
+| No Counter Galois Onion (CGO) relay encryption | every relay of a circuit |
+| No consensus diffs (DirCache=2): the whole consensus is fetched | the directory guard |
+| TLS ClientHello of the Java platform (JSSE, or Conscrypt on Android) | the network, censors, the guard |
+| No conflux | the exit |
+| No proof of work for onion services | onion services under attack |
+| IPv4 only | observers of guard choice |
 
 ## How can Orchid be used?
 
@@ -207,8 +222,43 @@ List<String> problems = TorConfigProperties.apply(client.getConfig(), properties
 ```
 
 `TorConfig#addBridge(String)` takes a bridge line as BridgeDB gives it,
-transport and arguments included.  The sockets of the socket factory honour
-`setSoTimeout()`, and so do streams (`Stream#setReadTimeout()`).
+transport and arguments included (see [Bridges](#bridges)).  The sockets of
+the socket factory honour `setSoTimeout()`, and so do streams
+(`Stream#setReadTimeout()`).
+
+### Bridges
+
+Bridges are used with `TorConfig#setUseBridges(true)` and a bridge line
+each, as [bridges.torproject.org](https://bridges.torproject.org/) gives
+them:
+
+```java
+TorConfig config = client.getConfig();
+config.setUseBridges(true);
+config.addBridge("192.0.2.1:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E");
+config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E "
+        + "url=https://example.com/secret-path ver=0.0.1");
+```
+
+* **Plain bridges** are reached directly, over IPv4.
+* **WebTunnel bridges** (since 3.0.0) are reached through
+  `com.subgraph.orchid.transport.WebTunnelTransport`, which is built in: TLS
+  to the HTTPS server of `url=`, checked against the platform's certificate
+  authorities and the host name (or only against the pinned chain of
+  `cert=`, as the reference client does), an HTTP upgrade to the path, and
+  the Tor link inside.  `servername=` and `addr=` are read as well.  The address of the line is a placeholder.  The server's name
+  is looked up with the system's resolver and sent as the TLS server name,
+  so the network sees which site is visited, but not the path, the bridge's
+  secret.  To use other certificate authorities (an old Android release
+  without a current root, say), register
+  `new WebTunnelTransport(trustManager)` with `TorConfig#registerTransport()`.
+* **Other transports** (obfs4, Snowflake, meek) are not built in: their
+  bridges are skipped with a warning, unless the application registers a
+  `Transport` for them.
+* **Keep the fingerprint**: without one, Orchid trusts whatever relay
+  answers at the bridge's address, which a censor on the path can
+  impersonate.  `TorClient#getBridgesWithoutFingerprint()` (since 3.0.0)
+  counts such lines, for applications that do not show Orchid's log.
 
 ### Traffic counters
 
@@ -311,6 +361,12 @@ is a small app that does all of the following.  An app that embeds it should:
   it, `TorClient#closeProxyConnections(profile)` closes what the old one
   opened, and `TorClient#newIdentity(profile)` (both since 2.11.0) gives that
   profile new circuits without disturbing the others.
+* **Tell the user to update**: since 3.0.0, Orchid refuses streams while
+  the Tor network requires protocols that it lacks, as Tor does.  An app
+  that shows `TorClient#getMissingRequiredProtocols()` to the user and
+  prefers to go on may call `setRequireClientProtocols(false)`.
+* **Warn about bridges without a fingerprint**:
+  `TorClient#getBridgesWithoutFingerprint()` (since 3.0.0).
 * **Test on a device or an emulator**: the sample's instrumented test
   (`gradlew connectedDebugAndroidTest` in `samples/android`) checks that a
   request through Orchid reaches check.torproject.org from Tor.
