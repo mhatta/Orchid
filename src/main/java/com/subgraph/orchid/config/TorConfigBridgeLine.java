@@ -1,5 +1,9 @@
 package com.subgraph.orchid.config;
 
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -20,13 +24,20 @@ public class TorConfigBridgeLine {
 	private final int port;
 	private final HexDigest fingerprint;
 	private final Map<String, String> arguments;
+	/* The address as the line gives it, for the transport: IPv4, or IPv6 with a transport */
+	private final InetAddress lineAddress;
 
 	TorConfigBridgeLine(IPv4Address address, int port, HexDigest fingerprint) {
 		this(null, address, port, fingerprint, Collections.<String, String>emptyMap());
 	}
 
 	TorConfigBridgeLine(String transport, IPv4Address address, int port, HexDigest fingerprint, Map<String, String> arguments) {
+		this(transport, address, address.toInetAddress(), port, fingerprint, arguments);
+	}
+
+	private TorConfigBridgeLine(String transport, IPv4Address address, InetAddress lineAddress, int port, HexDigest fingerprint, Map<String, String> arguments) {
 		this.transport = transport;
+		this.lineAddress = lineAddress;
 		this.address = address;
 		this.port = port;
 		this.fingerprint = fingerprint;
@@ -40,9 +51,19 @@ public class TorConfigBridgeLine {
 	 * in groups of four, as Tor prints it, and the arguments are kept for
 	 * the transport.
 	 *
+	 * <p>
+	 * A line with a transport may give an IPv6 address in brackets.  The
+	 * transports that reach a bridge by other means (WebTunnel, meek) put
+	 * a placeholder there, often IPv6 ("webtunnel [2001:db8::1]:443 ...").
+	 * Since Orchid connects over IPv4 only, such a bridge gets a made-up
+	 * address in 0.0.0.0/8 ({@link #getAddress()}), which no relay has,
+	 * and the transport is given the line's address
+	 * ({@link #getTransportAddress()}).  Since 3.0.0.
+	 *
 	 * @throws IllegalArgumentException If the line cannot be used: no
-	 *         address, an IPv6 address (not supported yet), a bad port or
-	 *         fingerprint, or arguments without a transport.
+	 *         address, an IPv6 address without a transport (not supported
+	 *         yet), a bad port or fingerprint, or arguments without a
+	 *         transport.
 	 * @since 2.11.0
 	 */
 	public static TorConfigBridgeLine parse(String line) {
@@ -70,23 +91,67 @@ public class TorConfigBridgeLine {
 		}
 		final String hostPort = words[i++];
 		if(hostPort.startsWith("[")) {
-			throw new IllegalArgumentException("IPv6 bridges are not supported yet");
+			if(transport == null) {
+				throw new IllegalArgumentException("IPv6 bridges are not supported yet");
+			}
+			return parseIPv6(transport, hostPort, words, i);
 		}
 		final int colon = hostPort.lastIndexOf(':');
 		if(colon <= 0 || !IPv4Address.isValidIPv4AddressString(hostPort.substring(0, colon))) {
 			throw new IllegalArgumentException("Bridge line needs an IPv4 address and port");
 		}
+		final int port = parsePort(hostPort.substring(colon + 1));
+		final IPv4Address address = IPv4Address.createFromString(hostPort.substring(0, colon));
+		return finish(transport, address, address.toInetAddress(), port, words, i);
+	}
+
+	/* "[IPv6]:port" of a line with a transport: a placeholder address */
+	private static TorConfigBridgeLine parseIPv6(String transport, String hostPort, String[] words, int i) {
+		final int close = hostPort.indexOf("]:");
+		if(close < 0) {
+			throw new IllegalArgumentException("Bridge line needs an address and port");
+		}
+		final String literal = hostPort.substring(1, close);
+		if(literal.indexOf(':') < 0 || !literal.matches("[0-9A-Fa-f:.]+")) {
+			throw new IllegalArgumentException("Bad IPv6 address in bridge line");
+		}
+		final InetAddress v6;
+		try {
+			v6 = InetAddress.getByName(literal);	// a literal: no lookup
+		} catch (UnknownHostException e) {
+			throw new IllegalArgumentException("Bad IPv6 address in bridge line");
+		}
+		if(!(v6 instanceof Inet6Address)) {
+			throw new IllegalArgumentException("Bad IPv6 address in bridge line");
+		}
+		final int port = parsePort(hostPort.substring(close + 2));
+		return finish(transport, placeholderFor(v6), v6, port, words, i);
+	}
+
+	/*
+	 * A made-up IPv4 address for a bridge whose line gives IPv6: in
+	 * 0.0.0.0/8, which no relay has, and different for different
+	 * addresses, so that two such bridges are not taken for one.
+	 */
+	static IPv4Address placeholderFor(InetAddress v6) {
+		return new IPv4Address(Arrays.hashCode(v6.getAddress()) & 0x00FFFFFF);
+	}
+
+	private static int parsePort(String s) {
 		final int port;
 		try {
-			port = Integer.parseInt(hostPort.substring(colon + 1));
+			port = Integer.parseInt(s);
 		} catch (NumberFormatException e) {
 			throw new IllegalArgumentException("Bad port in bridge line");
 		}
 		if(port < 1 || port > 65535) {
 			throw new IllegalArgumentException("Bad port in bridge line");
 		}
-		final IPv4Address address = IPv4Address.createFromString(hostPort.substring(0, colon));
+		return port;
+	}
 
+	/* The fingerprint and the arguments, after the address */
+	private static TorConfigBridgeLine finish(String transport, IPv4Address address, InetAddress lineAddress, int port, String[] words, int i) {
 		/* The fingerprint: 40 hex digits, possibly in groups */
 		final StringBuilder hex = new StringBuilder();
 		while(i < words.length && words[i].indexOf('=') < 0 && hex.length() < 40) {
@@ -111,7 +176,7 @@ public class TorConfigBridgeLine {
 		if(transport == null && !arguments.isEmpty()) {
 			throw new IllegalArgumentException("Bridge line has arguments but no transport");
 		}
-		return new TorConfigBridgeLine(transport, address, port, fingerprint, arguments);
+		return new TorConfigBridgeLine(transport, address, lineAddress, port, fingerprint, arguments);
 	}
 
 	/** The pluggable transport, in lower case, or null for a plain bridge. @since 2.11.0 */
@@ -121,6 +186,17 @@ public class TorConfigBridgeLine {
 
 	public IPv4Address getAddress() {
 		return address;
+	}
+
+	/**
+	 * The address of the line, for the transport: the same as
+	 * {@link #getAddress()}, or the IPv6 address of a line with a
+	 * transport.
+	 *
+	 * @since 3.0.0
+	 */
+	public InetAddress getTransportAddress() {
+		return lineAddress;
 	}
 	
 	public int getPort() {

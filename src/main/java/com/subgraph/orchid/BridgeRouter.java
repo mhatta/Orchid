@@ -15,4 +15,13 @@ public interface BridgeRouter extends Router {
 	default java.util.Map<String, String> getTransportArguments() {
 		return java.util.Collections.emptyMap();
 	}
+
+	/**
+	 * The address of the bridge line, to give the transport: the same as
+	 * {@link #getAddress()}, or the IPv6 address of a line with a
+	 * transport; null if not known.  @since 3.0.0
+	 */
+	default java.net.InetAddress getTransportAddress() {
+		return null;
+	}
 }

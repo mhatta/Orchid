@@ -374,7 +374,10 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         if(layeredSocketFactory == null) {
             throw new IOException("no TLS socket factory for pluggable transports");
         }
-        final InetSocketAddress address = (InetSocketAddress) routerToSocketAddress(router);
+        final java.net.InetAddress lineAddress = ((BridgeRouter) router).getTransportAddress();
+        final InetSocketAddress address = (lineAddress != null)
+                ? new InetSocketAddress(lineAddress, router.getOnionPort())
+                : (InetSocketAddress) routerToSocketAddress(router);
         final Socket raw = transport.connect(address, ((BridgeRouter) router).getTransportArguments(), DEFAULT_CONNECT_TIMEOUT);
         if(raw == null || !raw.isConnected()) {
             throw new IOException("the pluggable transport \""+ transportName +"\" did not connect");

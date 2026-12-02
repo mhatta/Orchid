@@ -45,7 +45,12 @@ public class TransportTest {
 	}
 
 	private BridgeRouter bridge(String transport, Map<String, String> args) {
+		return bridge(transport, args, null);
+	}
+
+	private BridgeRouter bridge(String transport, Map<String, String> args, InetAddress lineAddress) {
 		final BridgeRouter router = createNiceMock(BridgeRouter.class);
+		expect(router.getTransportAddress()).andStubReturn(lineAddress);
 		expect(router.getAddress()).andStubReturn(IPv4Address.createFromString("192.0.2.7"));
 		expect(router.getOnionPort()).andStubReturn(443);
 		expect(router.getNickname()).andStubReturn("bridge");
@@ -120,5 +125,30 @@ public class TransportTest {
 		} catch(ConnectionFailedException expected) {
 			assertTrue(expected.getMessage(), expected.getMessage().contains("webtunnel"));
 		}
+	}
+
+	@Test(timeout = 20000)
+	public void testTheTransportIsGivenTheLinesIPv6Address() throws Exception {
+		final AtomicReference<InetSocketAddress> asked = new AtomicReference<InetSocketAddress>();
+		final TorConfigImpl config = new TorConfigImpl();
+		config.registerTransport(new Transport() {
+			public String getName() {
+				return "test";
+			}
+			public Socket connect(InetSocketAddress bridge, Map<String, String> arguments, int timeoutMillis) throws IOException {
+				asked.set(bridge);
+				throw new IOException("not reachable in this test");
+			}
+		});
+		final ConnectionSocketFactory factory = new ConnectionSocketFactory();
+		final InetAddress v6 = InetAddress.getByName("2001:db8::7");
+		final ConnectionImpl c = new ConnectionImpl(config, factory.createSocket(),
+				bridge("test", Collections.<String, String>emptyMap(), v6), null, false, new com.subgraph.orchid.misc.TrafficCounter(), factory);
+		try {
+			c.connect();
+			fail();
+		} catch(ConnectionFailedException expected) {
+		}
+		assertEquals(new InetSocketAddress(v6, 443), asked.get());
 	}
 }

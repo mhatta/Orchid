@@ -26,11 +26,18 @@ public class BridgeRouterImpl implements BridgeRouter {
 	private final String transport;
 	private final Map<String, String> transportArguments;
 
+	private final java.net.InetAddress transportAddress;
+
 	BridgeRouterImpl(IPv4Address address, int port) {
-		this(address, port, null, Collections.<String, String>emptyMap());
+		this(address, port, null, Collections.<String, String>emptyMap(), null);
 	}
 
 	BridgeRouterImpl(IPv4Address address, int port, String transport, Map<String, String> transportArguments) {
+		this(address, port, transport, transportArguments, null);
+	}
+
+	BridgeRouterImpl(IPv4Address address, int port, String transport, Map<String, String> transportArguments, java.net.InetAddress transportAddress) {
+		this.transportAddress = transportAddress;
 		this.address = address;
 		this.port = port;
 		this.transport = transport;
@@ -45,6 +52,11 @@ public class BridgeRouterImpl implements BridgeRouter {
 	@Override
 	public Map<String, String> getTransportArguments() {
 		return transportArguments;
+	}
+
+	@Override
+	public java.net.InetAddress getTransportAddress() {
+		return (transportAddress != null) ? transportAddress : address.toInetAddress();
 	}
 	
 	public IPv4Address getAddress() {

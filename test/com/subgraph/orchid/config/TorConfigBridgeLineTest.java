@@ -56,4 +56,34 @@ public class TorConfigBridgeLineTest {
 		assertEquals("snowflake", config.getBridges().get(0).getTransport());
 		assertNull(config.getTransport("snowflake"));
 	}
+
+	@Test
+	public void testTransportWithAnIPv6Placeholder() throws Exception {
+		// As bridges.torproject.org hands out WebTunnel lines
+		final TorConfigBridgeLine b = TorConfigBridgeLine.parse(
+				"webtunnel [2001:db8:9f1c:1::5]:443 "+ FP +" url=https://example.com/abc ver=0.0.1");
+		assertEquals("webtunnel", b.getTransport());
+		assertEquals(443, b.getPort());
+		assertEquals(java.net.InetAddress.getByName("2001:db8:9f1c:1::5"), b.getTransportAddress());
+		// A made-up IPv4 address that no relay has, different for another bridge
+		assertEquals(0, b.getAddress().getAddressData() >>> 24);
+		final TorConfigBridgeLine other = TorConfigBridgeLine.parse(
+				"webtunnel [2001:db8:9f1c:1::6]:443 "+ FP +" url=https://example.org/def");
+		assertTrue(!b.getAddress().equals(other.getAddress()));
+		// An IPv4 line gives the transport its own address
+		final TorConfigBridgeLine v4 = TorConfigBridgeLine.parse("webtunnel 192.0.2.3:1 "+ FP +" url=https://example.com/abc");
+		assertEquals(v4.getAddress().toInetAddress(), v4.getTransportAddress());
+	}
+
+	@Test
+	public void testIPv6IsRefusedWithoutATransportOrWhenMalformed() {
+		for(String bad: new String[] { "[2001:db8::1]:443 "+ FP, "webtunnel [2001:db8::1] "+ FP, "webtunnel [example.com]:443",
+				"webtunnel [2001:db8::1]:0", "webtunnel [1.2.3.4]:443" }) {
+			try {
+				TorConfigBridgeLine.parse(bad);
+				fail("accepted: "+ bad);
+			} catch(IllegalArgumentException expected) {
+			}
+		}
+	}
 }
