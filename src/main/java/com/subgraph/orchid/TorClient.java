@@ -464,6 +464,14 @@ public class TorClient {
      * Unlike {@link #newIdentity()}, this is not limited in rate and does
      * not forget onion service descriptors.  Returns how many circuits
      * were retired.
+     * <p>
+     * The ports remember up to 1024 isolation keys per profile (with
+     * IsolateDestAddr, one per destination host).  If a profile used more
+     * since its last new identity, every circuit in use is retired, not
+     * only the profile's (since 3.0.0; 2.11.0 left the older ones to
+     * expire).  {@link ProxyStatistics#NO_PROFILE} also covers the
+     * streams that the application opened itself without an isolation
+     * key ({@link #getSocketFactory()}), which share those circuits.
      *
      * @since 2.11.0
      */

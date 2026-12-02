@@ -43,9 +43,21 @@ public interface CircuitManager {
 	}
 
 	/**
+	 * In the keys given to {@link #newIdentityForIsolationKeys}: every
+	 * circuit that streams have used, whatever its key.  The proxy ports
+	 * use it for a profile whose keys were too many to remember, since
+	 * retiring too many circuits is safe and too few is not.
+	 *
+	 * @since 3.0.0
+	 */
+	String ALL_ISOLATION_KEYS = "\u0000all";
+
+	/**
 	 * A new identity for the streams with these stream isolation keys
-	 * only: see {@link TorClient#newIdentity(String)}.  Returns how many
-	 * circuits were retired.  The default implementation retires none.
+	 * only: see {@link TorClient#newIdentity(String)}.  The empty string
+	 * stands for streams without a key, and {@link #ALL_ISOLATION_KEYS}
+	 * for every key.  Returns how many circuits were retired.  The
+	 * default implementation retires none.
 	 *
 	 * @since 2.11.0
 	 */

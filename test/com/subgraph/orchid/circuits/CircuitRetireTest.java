@@ -67,4 +67,24 @@ public class CircuitRetireTest {
 		assertTrue(c.isMarkedForClose());
 		assertFalse(c.canHandleExitTo(request()));
 	}
+
+	@Test
+	public void testANewIdentityForKeysRetiresTheirCircuits() {
+		final java.util.Set<String> keys = java.util.Collections.singleton("socks5:75:73");
+		final ExitCircuitImpl mine = circuit();
+		mine.claimIsolation("socks5:75:73");
+		final ExitCircuitImpl other = circuit();
+		other.claimIsolation("socks5:6f:74");
+		assertTrue(CircuitManagerImpl.isRetiredForKeys(mine, keys));
+		assertFalse(CircuitManagerImpl.isRetiredForKeys(other, keys));
+	}
+
+	@Test
+	public void testANewIdentityForAllKeysRetiresEveryClaimedCircuit() {
+		// A profile whose keys were too many to remember: retire too many, not too few
+		final java.util.Set<String> all = java.util.Collections.singleton(com.subgraph.orchid.CircuitManager.ALL_ISOLATION_KEYS);
+		final ExitCircuitImpl claimed = circuit();
+		claimed.claimIsolation("socks5:6f:74");
+		assertTrue(CircuitManagerImpl.isRetiredForKeys(claimed, all));
+	}
 }

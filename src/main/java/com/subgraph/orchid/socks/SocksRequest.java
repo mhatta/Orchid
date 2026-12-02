@@ -188,6 +188,21 @@ public abstract class SocksRequest {
 
     protected void setProfile(String profile) {
         this.profile = profile;
+        final ProfileListener l = profileListener;
+        if(l != null) {
+            l.authenticated(profile);
+        }
+    }
+
+    /* Told the profile as soon as the client authenticates, before its request is read */
+    interface ProfileListener {
+        void authenticated(String profile);
+    }
+
+    private ProfileListener profileListener;
+
+    void setProfileListener(ProfileListener listener) {
+        this.profileListener = listener;
     }
 
     protected byte[] readPortData() throws SocksRequestException {

@@ -256,4 +256,35 @@ public class SocksPortListenerTest {
 		assertEquals(0, listener.openConnectionCount());
 		client.close();
 	}
+
+	@Test(timeout = 20000)
+	public void testAClientThatAuthenticatedIsClosedWithItsProfile() throws Exception {
+		final java.util.Map<String, String> passwords = new java.util.HashMap<String, String>();
+		passwords.put("browser", "secret");
+		config.setSocksPasswords(passwords);
+		listener.addListeningPort(port);
+		final Socket client = connectLoopback();
+		final java.io.OutputStream out = client.getOutputStream();
+		out.write(new byte[] { 5, 1, 2 });		// username/password
+		out.flush();
+		assertEquals(5, client.getInputStream().read());
+		assertEquals(2, client.getInputStream().read());
+		final byte[] user = "u".getBytes("US-ASCII");
+		final byte[] pass = "secret".getBytes("US-ASCII");
+		out.write(1);
+		out.write(user.length);
+		out.write(user);
+		out.write(pass.length);
+		out.write(pass);
+		out.flush();
+		assertEquals(1, client.getInputStream().read());
+		assertEquals(0, client.getInputStream().read());	// success; no request sent yet
+		assertEquals("the client is the profile's before its request", 1, listener.closeConnections("browser"));
+		try {
+			assertEquals(-1, client.getInputStream().read());
+		} catch(IOException reset) {
+			// closed either way
+		}
+		client.close();
+	}
 }

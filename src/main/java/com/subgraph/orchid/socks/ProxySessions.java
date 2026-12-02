@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.subgraph.orchid.CircuitManager;
 import com.subgraph.orchid.ProxyStatistics;
 
 /**
@@ -24,9 +25,17 @@ final class ProxySessions {
     final static int MAX_KEYS_PER_PROFILE = 1024;
     final static int MAX_PROFILES = 256;
 
-    /* The profile of each open connection; NO_PROFILE until its request was read */
+    /* The profile of each open connection; NO_PROFILE until it authenticated or its request was read */
     private final Map<Socket, String> open = new HashMap<Socket, String>();
     private final Map<String, LinkedHashSet<String>> keysByProfile = new HashMap<String, LinkedHashSet<String>>();
+    /*
+     * Profiles whose older keys were forgotten, and whether a profile's keys
+     * could not be kept at all: a new identity for them retires every
+     * circuit in use (CircuitManager.ALL_ISOLATION_KEYS), since one that
+     * missed some of the profile's circuits would not be a new identity.
+     */
+    private final Set<String> overflowed = new HashSet<String>();
+    private boolean unrecorded;
 
     synchronized void opened(Socket s) {
         open.put(s, ProxyStatistics.NO_PROFILE);
@@ -34,6 +43,17 @@ final class ProxySessions {
 
     synchronized void closed(Socket s) {
         open.remove(s);
+    }
+
+    /**
+     * The client on <code>s</code> authenticated with a profile's password,
+     * before it sent its request: from now on, closing that profile closes
+     * this connection too.
+     */
+    synchronized void authenticated(Socket s, String profile) {
+        if(open.containsKey(s)) {
+            open.put(s, (profile == null) ? ProxyStatistics.NO_PROFILE : profile);
+        }
     }
 
     /** A request was read on <code>s</code>: its profile and the isolation key of its stream. */
@@ -45,6 +65,7 @@ final class ProxySessions {
         LinkedHashSet<String> keys = keysByProfile.get(p);
         if(keys == null) {
             if(keysByProfile.size() >= MAX_PROFILES) {
+                unrecorded = true;
                 return;
             }
             keys = new LinkedHashSet<String>();
@@ -55,6 +76,7 @@ final class ProxySessions {
         keys.add(k);
         if(keys.size() > MAX_KEYS_PER_PROFILE) {
             keys.remove(keys.iterator().next());
+            overflowed.add(p);
         }
     }
 
@@ -83,11 +105,21 @@ final class ProxySessions {
 
     /**
      * The isolation keys that the profile's streams used (the empty string
-     * for streams without a key), and forget them.
+     * for streams without a key), and forget them.  If some of them were
+     * not kept, the set holds {@link CircuitManager#ALL_ISOLATION_KEYS}.
      */
     synchronized Set<String> takeKeys(String profile) {
-        final LinkedHashSet<String> keys = keysByProfile.remove(profile == null ? ProxyStatistics.NO_PROFILE : profile);
-        return (keys == null) ? Collections.<String>emptySet() : new HashSet<String>(keys);
+        final String p = (profile == null) ? ProxyStatistics.NO_PROFILE : profile;
+        final LinkedHashSet<String> keys = keysByProfile.remove(p);
+        final boolean incomplete = overflowed.remove(p) || (keys == null && unrecorded);
+        if(keys == null && !incomplete) {
+            return Collections.<String>emptySet();
+        }
+        final Set<String> result = (keys == null) ? new HashSet<String>() : new HashSet<String>(keys);
+        if(incomplete) {
+            result.add(CircuitManager.ALL_ISOLATION_KEYS);
+        }
+        return result;
     }
 
     synchronized int openCount() {

@@ -112,6 +112,17 @@ public class SocksClientTask implements Runnable {
 
     private void processRequest(SocksRequest request) {
         try {
+            final ProxySessions s = sessions;
+            if(s != null) {
+                // A client that authenticated with a profile's password is
+                // that profile's from then on, even before its request:
+                // closing the profile must close it too.
+                request.setProfileListener(new SocksRequest.ProfileListener() {
+                    public void authenticated(String profile) {
+                        s.authenticated(socket, profile);
+                    }
+                });
+            }
             request.readRequest();
             if(requestRead != null) {
                 requestRead.run();

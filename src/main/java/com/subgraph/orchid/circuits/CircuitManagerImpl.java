@@ -464,8 +464,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		int retired = 0;
 		for(Circuit c: getCircuitsByFilter(null)) {
 			if(c instanceof ExitCircuitImpl) {
-				final String k = ((ExitCircuitImpl) c).getClaimedIsolationKey();
-				if(keys.contains((k == null) ? "" : k)) {
+				if(isRetiredForKeys((ExitCircuitImpl) c, keys)) {
 					((CircuitImpl) c).retire();
 					retired++;
 				}
@@ -479,6 +478,19 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		}
 		logger.info("New identity for a profile: "+ retired +" circuits will take no new streams");
 		return retired;
+	}
+
+	/*
+	 * Whether a new identity for these keys retires this exit circuit: its
+	 * key is one of them ("" for none), or ALL_ISOLATION_KEYS is, and
+	 * streams claimed or used it.
+	 */
+	static boolean isRetiredForKeys(ExitCircuitImpl c, Set<String> keys) {
+		final String k = c.getClaimedIsolationKey();
+		if(keys.contains(ALL_ISOLATION_KEYS)) {
+			return k != null || !c.isClean();
+		}
+		return keys.contains((k == null) ? "" : k);
 	}
 
 	private void applyNewIdentity() {

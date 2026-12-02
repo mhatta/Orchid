@@ -172,7 +172,8 @@ public class HiddenService {
 			final java.util.Iterator<Map.Entry<String, HiddenServiceCircuit>> it = circuits.entrySet().iterator();
 			while(it.hasNext()) {
 				final Map.Entry<String, HiddenServiceCircuit> e = it.next();
-				if(keys.contains((e.getKey() == null) ? "" : e.getKey())) {
+				if(keys.contains(com.subgraph.orchid.CircuitManager.ALL_ISOLATION_KEYS)
+						|| keys.contains((e.getKey() == null) ? "" : e.getKey())) {
 					forgotten.add(e.getValue());
 					it.remove();
 				}
