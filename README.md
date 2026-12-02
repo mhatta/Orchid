@@ -189,7 +189,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:2.11.0'
+    implementation 'org.mhatta:orchid:3.0.0'
 }
 ```
 
@@ -197,7 +197,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>2.11.0</version>
+  <version>3.0.0</version>
 </dependency>
 ```
 
