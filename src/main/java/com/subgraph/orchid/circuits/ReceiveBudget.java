@@ -1,6 +1,7 @@
 package com.subgraph.orchid.circuits;
 
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 
 import com.subgraph.orchid.TorConfig;
@@ -35,9 +36,22 @@ final class ReceiveBudget {
     /**
      * The stream holding the most data unread if the budget is exceeded,
      * else null.  The stream is forgotten, so that it is not chosen again
-     * while its circuit is being closed.
+     * while its circuit is being closed.  Streams already closed are
+     * forgotten first: they hold nothing, and their circuits may carry
+     * other streams.
      */
     synchronized StreamImpl takeLargestIfOver() {
+        if(total <= limit()) {
+            return null;
+        }
+        final Iterator<Map.Entry<StreamImpl, Long>> it = unread.entrySet().iterator();
+        while(it.hasNext()) {
+            final Map.Entry<StreamImpl, Long> e = it.next();
+            if(e.getKey().isClosedStream()) {
+                total -= e.getValue();
+                it.remove();
+            }
+        }
         if(total <= limit()) {
             return null;
         }

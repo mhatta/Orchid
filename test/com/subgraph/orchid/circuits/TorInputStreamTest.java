@@ -48,6 +48,14 @@ public class TorInputStreamTest {
 		return cell;
 	}
 	
+	@Test
+	public void testCloseLetsTheUnreadDataGo() {
+		sendData(1, 2, 3);
+		assertEquals(3, inputStream.available());
+		inputStream.close();
+		assertEquals("nothing is left to read, nor to count against the receive budget", 0, inputStream.available());
+	}
+
 	private static RelayCell createEndCell() {
 		final RelayCell cell = createMock("endCell", RelayCell.class);
 		expect(cell.getRelayCommand()).andReturn(RelayCell.RELAY_END);

@@ -50,6 +50,46 @@ public class ReceiveBudgetTest {
 		assertNull(budget.takeLargestIfOver());
 	}
 
+	@Test
+	public void testAClosedStreamIsNeverTheOneToGo() {
+		// A count written back after the stream closed (a cell that arrived
+		// as it closed) must not make its circuit, which may carry other
+		// streams, the one closed for memory.
+		final FakeRelay relay = new FakeRelay(3);
+		final TorConfig config = new TorConfigImpl();
+		config.setMaxUnreadBytes(10000);
+		final ReceiveBudget budget = new ReceiveBudget(config);
+		final StreamImpl a = stream(relay);
+		final StreamImpl b = stream(relay);
+		budget.update(b, 3000);
+		a.close();
+		budget.update(a, 9000);
+		assertNull(budget.takeLargestIfOver());
+		assertEquals(3000, budget.getTotal());
+	}
+
+	@Test(timeout = 60000)
+	public void testStreamsClosedWhileDataArrivesLeaveNothingBehind() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = CongestionControlTest.buildExitCircuit(relay);
+		final ReceiveBudget budget = new ReceiveBudget(new TorConfigImpl());
+		circuit.setReceiveBudgetForTests(budget);
+		final int payload = com.subgraph.orchid.Cell.CELL_LEN - com.subgraph.orchid.RelayCell.HEADER_SIZE;
+		for(int round = 0; round < 200; round++) {
+			final StreamImpl s = circuit.createNewStream();
+			for(int i = 0; i < 4; i++) {
+				relay.sendBackward(2, com.subgraph.orchid.RelayCell.RELAY_DATA, s.getStreamId(), new byte[payload]);
+			}
+			if((round & 1) == 0) {
+				Thread.yield();
+			}
+			s.close();
+		}
+		relay.drain();
+		assertNull(circuit.getDestroyReason());
+		assertEquals(0, budget.getTotal());
+	}
+
 	@Test(expected = IllegalArgumentException.class)
 	public void testTheLimitIsPositive() {
 		new TorConfigImpl().setMaxUnreadBytes(0);

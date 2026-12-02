@@ -35,7 +35,8 @@ public class StreamImpl implements Stream, DashboardRenderable {
     private final TorInputStream inputStream;
     private final TorOutputStream outputStream;
 
-    private boolean isClosed;
+    /* Written under windowLock; volatile for the reads outside it */
+    private volatile boolean isClosed;
     private boolean relayEndReceived;
     private int relayEndReason;
     private boolean relayConnectedReceived;
@@ -276,12 +277,26 @@ public class StreamImpl implements Stream, DashboardRenderable {
         return rejection;
     }
 
-    /* Tell the receive budget what this stream holds unread (flow control only) */
+    /*
+     * Tell the receive budget what this stream holds unread (flow control
+     * only).  Under windowLock, as close() sets isClosed, so that a cell
+     * that arrives while the stream closes cannot write its count back after
+     * close() cleared it: the budget would keep the stream, and the data it
+     * no longer holds, for ever.
+     */
     private void noteUnread(int unread) {
         final ReceiveBudget budget = circuit.getReceiveBudget();
-        if(budget != null && flowControl) {
+        if(budget == null || !flowControl) {
+            return;
+        }
+        synchronized(windowLock) {
             budget.update(this, isClosed ? 0 : unread);
         }
+    }
+
+    /** Whether the stream was closed; for the receive budget. */
+    boolean isClosedStream() {
+        return isClosed;
     }
 
     /*
@@ -290,6 +305,9 @@ public class StreamImpl implements Stream, DashboardRenderable {
      * without the locks of any circuit held.
      */
     void closeCircuitForMemory(long total) {
+        if(isClosed || !circuit.isConnected()) {
+            return;
+        }
         logger.warn("Closing circuit "+ circuit +": the streams hold "+ (total >> 20)
                 + " MiB unread, more than the limit, and "+ this +" holds the most");
         circuit.destroyForResourceLimit("out of memory for unread data");
@@ -460,8 +478,8 @@ public class StreamImpl implements Stream, DashboardRenderable {
 
         logger.debug("Closing stream "+ this);
 
-        isClosed = true;
         synchronized(windowLock) {
+            isClosed = true;
             windowLock.notifyAll();
         }
         inputStream.close();

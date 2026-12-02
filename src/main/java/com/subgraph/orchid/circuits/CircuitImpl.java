@@ -104,7 +104,17 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
 
     /** The receive budget of the circuit manager, or null in tests without one. */
     ReceiveBudget getReceiveBudget() {
+        if(receiveBudgetForTests != null) {
+            return receiveBudgetForTests;
+        }
         return (circuitManager == null) ? null : circuitManager.getReceiveBudget();
+    }
+
+    /* For tests without a circuit manager */
+    private volatile ReceiveBudget receiveBudgetForTests;
+
+    void setReceiveBudgetForTests(ReceiveBudget budget) {
+        receiveBudgetForTests = budget;
     }
 
     /** The path chooser of the circuit manager, or null in tests without one. */

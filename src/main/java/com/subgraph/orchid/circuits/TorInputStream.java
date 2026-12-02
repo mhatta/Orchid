@@ -171,7 +171,14 @@ public class TorInputStream extends InputStream {
 				return;
 			}
 			isClosed = true;
-			
+			/*
+			 * Nobody can read what is left any more: let it go now rather
+			 * than when the stream object goes, and say so to whoever asks
+			 * how much is unread (the receive budget).
+			 */
+			incomingCells.clear();
+			currentBuffer = EMPTY_BUFFER;
+			availableBytes = 0;
 			incomingCells.add(CLOSE_SENTINEL);
 			lock.notifyAll();
 		}
