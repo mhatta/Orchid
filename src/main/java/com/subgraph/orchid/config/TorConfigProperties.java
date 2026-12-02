@@ -223,6 +223,9 @@ public final class TorConfigProperties {
         case "circuitpadding":
             c.setCircuitPadding(bool(v));
             return true;
+        case "requireclientprotocols":
+            c.setRequireClientProtocols(bool(v));
+            return true;
         case "maxunreadbytes":
             c.setMaxUnreadBytes(Long.parseLong(v));
             return true;

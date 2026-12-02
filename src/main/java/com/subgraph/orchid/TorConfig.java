@@ -362,6 +362,28 @@ public interface TorConfig {
 	boolean getCircuitPadding();
 	void setCircuitPadding(boolean value);
 
+	/**
+	 * Whether to refuse streams while the consensus requires protocols of
+	 * clients (required-client-protocols) that this version of Orchid
+	 * does not support, as Tor refuses to run then.  The directory is
+	 * still fetched, so that the client resumes if the requirement goes;
+	 * {@link TorClient#getMissingRequiredProtocols()} says what is
+	 * missing.  On by default since 3.0.0 (2.11.0 only logged a warning):
+	 * a client that lacks what the network requires stands out to every
+	 * relay, or does not work.  An application that tells its users to
+	 * update may turn it off.  The default implementation returns true.
+	 *
+	 * @since 3.0.0
+	 */
+	default boolean getRequireClientProtocols() {
+		return true;
+	}
+
+	/** See {@link #getRequireClientProtocols()}.  The default implementation throws UnsupportedOperationException. */
+	default void setRequireClientProtocols(boolean value) {
+		throw new UnsupportedOperationException("setRequireClientProtocols");
+	}
+
 	/** The default of {@link #getMaxUnreadBytes()}: 64 MiB. */
 	long DEFAULT_MAX_UNREAD_BYTES = 64L << 20;
 

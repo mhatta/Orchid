@@ -275,8 +275,10 @@ public class TorClient {
      * The protocols of the current consensus' required-client-protocols
      * line that this version of Orchid does not support: empty normally,
      * and when there is no consensus yet.  Tor refuses to run when this is
-     * not empty; Orchid logs a warning and goes on, so that the
-     * application can tell the user to update.
+     * not empty; Orchid logs a warning and, since 3.0.0, refuses new
+     * streams unless {@link TorConfig#setRequireClientProtocols(boolean)}
+     * turned that off, so that the application can tell the user to
+     * update.
      *
      * @since 2.11.0
      */

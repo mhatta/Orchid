@@ -457,7 +457,8 @@ public class DirectoryImpl implements Directory {
         lastMissingProtocols = key;
         if(!required.isEmpty()) {
             logger.warn("The Tor network requires protocols that this version of Orchid does not support: "
-                    + required.toProtocolString() +".  Tor would refuse to run; update Orchid.");
+                    + required.toProtocolString() +".  Tor would refuse to run; update Orchid."
+                    + (config.getRequireClientProtocols() ? "  New streams are refused until then (RequireClientProtocols)." : ""));
         } else if(!recommended.isEmpty()) {
             logger.info("The Tor network recommends protocols that this version of Orchid does not support: "
                     + recommended.toProtocolString());

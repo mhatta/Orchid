@@ -41,6 +41,7 @@ import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.StreamConnectFailedException;
 import com.subgraph.orchid.Threading;
 import com.subgraph.orchid.Tor;
+import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.circuits.guards.EntryGuards;
 import com.subgraph.orchid.circuits.guards.VanguardsLite;
@@ -515,6 +516,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 			throws InterruptedException, TimeoutException, OpenFailedException {
 		final String name = normalizeHostname(hostname);
 		dormantController.noteClientActivity();
+		checkClientProtocols();
 		if(name.endsWith(".onion")) {
 			return hiddenServiceManager.getStreamTo(name, port, isolationKey);
 		}
@@ -740,9 +742,33 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	public Stream openExitStreamTo(IPv4Address address, int port, String isolationKey)
 			throws InterruptedException, TimeoutException, OpenFailedException {
 		maybeRejectInternalAddress(address);
+		checkClientProtocols();
 		checkIsolationGroupLimit(isolationKey);
 		circuitCreationTask.predictPort(port);
 		return pendingExitStreams.openExitStream(address, port, isolationKey);
+	}
+
+	/* Refuse the stream if the network requires protocols Orchid lacks (TorConfig#getRequireClientProtocols) */
+	private void checkClientProtocols() throws OpenFailedException {
+		final ConsensusDocument consensus = (directory == null) ? null : directory.getCurrentConsensusDocument();
+		final String refusal = clientProtocolsRefusal(config.getRequireClientProtocols(),
+				(consensus == null) ? null : consensus.getRequiredClientProtocols());
+		if(refusal != null) {
+			throw new OpenFailedException(refusal);
+		}
+	}
+
+	/* Why a stream is refused for want of required protocols, or null */
+	static String clientProtocolsRefusal(boolean require, ProtocolVersions required) {
+		if(!require || required == null) {
+			return null;
+		}
+		final ProtocolVersions missing = required.missingFrom(ProtocolVersions.ORCHID_CLIENT);
+		if(missing.isEmpty()) {
+			return null;
+		}
+		return "The Tor network requires protocols that this version of Orchid does not support ("
+				+ missing.toProtocolString() +"): update Orchid";
 	}
 
 	public List<StreamExitRequest> getPendingExitStreams() {
