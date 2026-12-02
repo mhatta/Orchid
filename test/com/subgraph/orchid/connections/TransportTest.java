@@ -118,12 +118,12 @@ public class TransportTest {
 	public void testUnregisteredTransportFails() throws Exception {
 		final ConnectionSocketFactory factory = new ConnectionSocketFactory();
 		final ConnectionImpl c = new ConnectionImpl(new TorConfigImpl(), factory.createSocket(),
-				bridge("webtunnel", Collections.<String, String>emptyMap()), null, false, new com.subgraph.orchid.misc.TrafficCounter(), factory);
+				bridge("obfs4", Collections.<String, String>emptyMap()), null, false, new com.subgraph.orchid.misc.TrafficCounter(), factory);
 		try {
 			c.connect();
 			fail();
 		} catch(ConnectionFailedException expected) {
-			assertTrue(expected.getMessage(), expected.getMessage().contains("webtunnel"));
+			assertTrue(expected.getMessage(), expected.getMessage().contains("obfs4"));
 		}
 	}
 

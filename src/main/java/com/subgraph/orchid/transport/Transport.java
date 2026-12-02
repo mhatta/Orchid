@@ -18,8 +18,8 @@ import java.util.Map;
  * before the client starts.  A bridge whose transport is not registered
  * cannot be reached, and Orchid says so in the log.
  *
- * Orchid 2.11.0 ships no transport of its own: this interface is what
- * WebTunnel, obfs4 and the like will plug into, in Orchid or outside it.
+ * Orchid has WebTunnel built in since 3.0.0 ({@link WebTunnelTransport});
+ * obfs4 and the like can plug in here, in Orchid or outside it.
  *
  * @since 2.11.0
  */

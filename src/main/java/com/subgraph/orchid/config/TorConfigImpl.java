@@ -134,6 +134,8 @@ public class TorConfigImpl implements TorConfig {
 
     public TorConfigImpl() {
         resetDefaults();
+        // Built in since 3.0.0; registerTransport() replaces it (for example with another trust manager)
+        registerTransport(new com.subgraph.orchid.transport.WebTunnelTransport());
     }
 
     @Override

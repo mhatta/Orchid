@@ -472,7 +472,9 @@ public interface TorConfig {
 	 * Browser: <code>[transport] IPv4:port [fingerprint] [key=value
 	 * ...]</code>, with or without the word "Bridge".  A bridge with a
 	 * pluggable transport is reached through the {@link
-	 * com.subgraph.orchid.transport.Transport} registered under that name.
+	 * com.subgraph.orchid.transport.Transport} registered under that name;
+	 * WebTunnel is built in since 3.0.0
+	 * ({@link com.subgraph.orchid.transport.WebTunnelTransport}).
 	 * The default implementation throws UnsupportedOperationException.
 	 *
 	 * @throws IllegalArgumentException If the line cannot be parsed; see
@@ -484,8 +486,9 @@ public interface TorConfig {
 	}
 
 	/**
-	 * Register a pluggable transport, replacing one of the same name.  The
-	 * default implementation throws UnsupportedOperationException.
+	 * Register a pluggable transport, replacing one of the same name
+	 * (TorConfigImpl registers "webtunnel" itself).  The default
+	 * implementation throws UnsupportedOperationException.
 	 *
 	 * @since 2.11.0
 	 */
