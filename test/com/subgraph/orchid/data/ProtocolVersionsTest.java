@@ -70,5 +70,8 @@ public class ProtocolVersionsTest {
 		assertTrue(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.FLOW_CTRL, ProtocolVersions.FLOW_CTRL_CC));
 		assertTrue(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.PADDING, ProtocolVersions.PADDING_HS_SETUP));
 		assertFalse(ProtocolVersions.ORCHID_CLIENT.supports(ProtocolVersions.RELAY, 1));
+		// The recommended-client-protocols of the network in December 2026, which 3.0.0 fell short of
+		assertTrue(ProtocolVersions.parse("Cons=2 Desc=2-4 DirCache=2 FlowCtrl=1-2 HSDir=2 HSIntro=4 HSRend=2 Link=4-5 Microdesc=2-3 Padding=2 Relay=3-6")
+				.missingFrom(ProtocolVersions.ORCHID_CLIENT).isEmpty());
 	}
 }

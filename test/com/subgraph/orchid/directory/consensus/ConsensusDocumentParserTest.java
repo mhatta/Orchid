@@ -122,8 +122,8 @@ public class ConsensusDocumentParserTest {
 		assertTrue(doc.getRecommendedClientProtocols().supports("HSIntro", 4));
 		assertTrue(doc.getRecommendedClientProtocols().supports("DirCache", 2));
 		assertTrue(doc.getRequiredClientProtocols().supports("Relay", 2));
-		// Orchid lacks only consensus diffs among the recommended protocols
-		assertEquals("DirCache=2", doc.getRecommendedClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT).toProtocolString());
+		// Since 3.1.0 (consensus diffs) Orchid lacks none of these recommended protocols
+		assertTrue(doc.getRecommendedClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT).isEmpty());
 		assertTrue(doc.getRequiredClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT).isEmpty());
 	}
 

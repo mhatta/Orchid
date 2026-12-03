@@ -118,13 +118,16 @@ public final class ProtocolVersions {
 	 * The subprotocol versions that Orchid supports as a client, in the
 	 * terms of the consensus' required-client-protocols and
 	 * recommended-client-protocols lines (tor-spec, "Subprotocol
-	 * versioning").  Not Relay=1 (TAP), DirCache=2 (consensus diffs),
-	 * HSIntro=5 (a service's DoS parameters), CGO or conflux.
+	 * versioning").  Since 3.1.0: DirCache=2 (consensus diffs), Desc=3
+	 * and Microdesc=3 (descriptors without TAP keys), Desc=4 (Happy
+	 * Families: paths are built with the family-ids of microdescriptors),
+	 * Relay=5 (the subprotocol request) and Relay=6 (CGO).  Not Relay=1
+	 * (TAP), HSIntro=5 (a service's DoS parameters) or conflux.
 	 *
 	 * @since 2.11.0
 	 */
 	public final static ProtocolVersions ORCHID_CLIENT = parse(
-			"Cons=1-2 Desc=1-2 DirCache=1 FlowCtrl=1-2 HSDir=2 HSIntro=4 HSRend=1-2 Link=4-5 Microdesc=1-2 Padding=2 Relay=2-4");
+			"Cons=1-2 Desc=1-4 DirCache=1-2 FlowCtrl=1-2 HSDir=2 HSIntro=4 HSRend=1-2 Link=4-5 Microdesc=1-3 Padding=2 Relay=2-6");
 
 	/**
 	 * The versions listed here that <code>supported</code> lacks, or an

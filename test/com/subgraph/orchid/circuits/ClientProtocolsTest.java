@@ -29,14 +29,14 @@ public class ClientProtocolsTest {
 
 	@Test
 	public void testAMissingRequiredProtocolRefusesStreams() {
-		final String refusal = CircuitManagerImpl.clientProtocolsRefusal(true, ProtocolVersions.parse("Link=4-5 Relay=2,5"));
+		final String refusal = CircuitManagerImpl.clientProtocolsRefusal(true, ProtocolVersions.parse("Link=4-5 Relay=2,7"));
 		assertNotNull(refusal);
-		assertTrue(refusal, refusal.contains("Relay=5"));
+		assertTrue(refusal, refusal.contains("Relay=7"));
 		assertFalse(refusal.contains("Link"));
 	}
 
 	@Test
 	public void testAnApplicationCanTurnItOff() {
-		assertNull(CircuitManagerImpl.clientProtocolsRefusal(false, ProtocolVersions.parse("Relay=5")));
+		assertNull(CircuitManagerImpl.clientProtocolsRefusal(false, ProtocolVersions.parse("Relay=7")));
 	}
 }
