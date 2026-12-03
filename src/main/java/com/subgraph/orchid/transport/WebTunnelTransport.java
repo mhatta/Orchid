@@ -41,7 +41,8 @@ import com.subgraph.orchid.sockets.sslengine.HostnameChecker;
  * The address is a placeholder.  The arguments read are:
  * <ul>
  * <li><code>url</code> (required): the HTTPS URL of the bridge.  Its host
- *     is connected to (looked up with the system's resolver), sent as the
+ *     is connected to (looked up with the {@link HostResolver}, the
+ *     system's unless the application gives another), sent as the
  *     TLS server name and as the HTTP Host, and checked against the
  *     server's certificate; its path is the path of the request.  Plain
  *     <code>http</code> URLs are refused: the secret path would be sent in
@@ -67,9 +68,9 @@ import com.subgraph.orchid.sockets.sslengine.HostnameChecker;
  * tie a new connection, from another network, to the earlier one.  The
  * Tor link inside is checked against the bridge's fingerprint as usual.
  * <p>
- * What WebTunnel does not hide: the server's name, which the system's
- * resolver is asked for and which goes in the clear in the TLS server
- * name; and the TLS ClientHello, which is the platform's (Conscrypt's on
+ * What WebTunnel does not hide: the server's name, which the resolver is
+ * asked for (in the clear, with the system's resolver) and which goes in
+ * the clear in the TLS server name; and the TLS ClientHello, which is the platform's (Conscrypt's on
  * Android, as other apps; the JDK's on the desktop, which few browsers
  * send).
  *
@@ -85,6 +86,7 @@ public final class WebTunnelTransport implements Transport {
     private final static Charset ASCII = Charset.forName("US-ASCII");
 
     private final X509TrustManager trustManager;
+    private final HostResolver resolver;
 
     /** With the platform's certificate authorities. */
     public WebTunnelTransport() {
@@ -96,7 +98,20 @@ public final class WebTunnelTransport implements Transport {
      * null: for example to add a root that an old Android release lacks.
      */
     public WebTunnelTransport(X509TrustManager trustManager) {
+        this(trustManager, null);
+    }
+
+    /**
+     * With this trust manager (or the platform's if null), and this
+     * resolver for the server's name (or the system's if null): one that
+     * uses DNS over HTTPS, say, where the network's DNS is censored.
+     * Whichever it is, the lookup counts against the connection's timeout.
+     *
+     * @since 3.1.0
+     */
+    public WebTunnelTransport(X509TrustManager trustManager, HostResolver resolver) {
         this.trustManager = trustManager;
+        this.resolver = (resolver == null) ? HostResolver.SYSTEM : resolver;
     }
 
     @Override
@@ -251,9 +266,8 @@ public final class WebTunnelTransport implements Transport {
         }
     }
 
-    private static Socket connectTcp(Target target, long deadline) throws IOException {
-        /* The system's resolver: the server's name is no secret from the network, its path is */
-        final InetAddress[] addresses = InetAddress.getAllByName(target.connectHost);
+    private Socket connectTcp(Target target, long deadline) throws IOException {
+        final InetAddress[] addresses = resolve(resolver, target.connectHost, deadline);
         IOException last = null;
         for(InetAddress a: addresses) {
             final int left = (int) Math.min(Integer.MAX_VALUE, deadline - System.currentTimeMillis());
@@ -271,6 +285,42 @@ public final class WebTunnelTransport implements Transport {
         }
         throw new IOException("WebTunnel: could not connect to the server"
                 + ((last != null && last.getMessage() != null) ? " ("+ last.getClass().getSimpleName() +")" : ""));
+    }
+
+    /*
+     * The lookup runs in a thread of its own, so that it cannot take longer
+     * than the connection may: the system's resolver may wait for its own
+     * timeouts, many seconds on a network that drops DNS queries.  A lookup
+     * that runs out of time is left to finish on its own.  No name in the
+     * messages: it is the bridge's.
+     */
+    static InetAddress[] resolve(final HostResolver resolver, final String host, long deadline) throws IOException {
+        final java.util.concurrent.FutureTask<InetAddress[]> lookup = new java.util.concurrent.FutureTask<InetAddress[]>(
+                new java.util.concurrent.Callable<InetAddress[]>() {
+                    public InetAddress[] call() throws IOException {
+                        return resolver.resolve(host);
+                    }
+                });
+        final Thread t = new Thread(lookup, "WebTunnel name lookup");
+        t.setDaemon(true);
+        t.start();
+        try {
+            final InetAddress[] addresses = lookup.get(remaining(deadline), java.util.concurrent.TimeUnit.MILLISECONDS);
+            if(addresses == null || addresses.length == 0) {
+                throw new IOException("WebTunnel: the server's name has no address");
+            }
+            return addresses;
+        } catch(java.util.concurrent.TimeoutException e) {
+            lookup.cancel(true);
+            throw new java.net.SocketTimeoutException("WebTunnel: the server's name could not be looked up in time");
+        } catch(java.util.concurrent.ExecutionException e) {
+            throw new IOException("WebTunnel: the server's name could not be looked up ("
+                    + e.getCause().getClass().getSimpleName() +")");
+        } catch(InterruptedException e) {
+            lookup.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new java.io.InterruptedIOException("WebTunnel: interrupted while looking up the server's name");
+        }
     }
 
     private SSLSocket startTls(Socket tcp, Target target, long deadline) throws IOException {

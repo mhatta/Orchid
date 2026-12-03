@@ -358,4 +358,71 @@ public class WebTunnelTransportTest {
 		}
 		assertEquals(null, request.get());
 	}
+
+	@Test(timeout = 30000)
+	public void testTheResolverGivenIsAskedForTheServersName() throws Exception {
+		final int port = serve(UPGRADED);
+		final List<String> asked = new java.util.ArrayList<String>();
+		final HostResolver resolver = new HostResolver() {
+			public InetAddress[] resolve(String host) {
+				synchronized(asked) {
+					asked.add(host);
+				}
+				return new InetAddress[] { InetAddress.getLoopbackAddress() };
+			}
+		};
+		final Map<String, String> args = new HashMap<String, String>();
+		args.put("url", "https://localhost:"+ port +"/secret-path");
+		final Socket s = new WebTunnelTransport(trustingTheTestCertificate(), resolver).connect(PLACEHOLDER, args, 10000);
+		try {
+			assertEquals("HELLO", readFully(s.getInputStream(), 5));
+		} finally {
+			s.close();
+		}
+		synchronized(asked) {
+			assertEquals(java.util.Collections.singletonList("localhost"), asked);
+		}
+	}
+
+	@Test(timeout = 30000)
+	public void testASlowLookupCountsAgainstTheTimeout() throws Exception {
+		final HostResolver stuck = new HostResolver() {
+			public InetAddress[] resolve(String host) throws IOException {
+				try {
+					Thread.sleep(20000);
+				} catch(InterruptedException e) {
+					throw new java.io.InterruptedIOException();
+				}
+				return new InetAddress[] { InetAddress.getLoopbackAddress() };
+			}
+		};
+		final Map<String, String> args = new HashMap<String, String>();
+		args.put("url", "https://secret.example/secret-path");
+		final long start = System.currentTimeMillis();
+		try {
+			new WebTunnelTransport(null, stuck).connect(PLACEHOLDER, args, 500);
+			fail();
+		} catch(java.net.SocketTimeoutException expected) {
+			assertFalse(expected.getMessage().contains("secret"));
+		}
+		assertTrue(System.currentTimeMillis() - start < 5000);
+	}
+
+	@Test(timeout = 30000)
+	public void testAFailedLookupDoesNotNameTheServer() {
+		final HostResolver failing = new HostResolver() {
+			public InetAddress[] resolve(String host) throws IOException {
+				throw new java.net.UnknownHostException(host);
+			}
+		};
+		final Map<String, String> args = new HashMap<String, String>();
+		args.put("url", "https://secret.example/secret-path");
+		try {
+			new WebTunnelTransport(null, failing).connect(PLACEHOLDER, args, 5000);
+			fail();
+		} catch(IOException expected) {
+			assertTrue(expected.getMessage(), expected.getMessage().contains("UnknownHostException"));
+			assertFalse(expected.getMessage().contains("secret"));
+		}
+	}
 }
