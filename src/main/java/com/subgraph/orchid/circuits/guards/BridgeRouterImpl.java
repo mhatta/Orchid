@@ -75,13 +75,18 @@ public class BridgeRouterImpl implements BridgeRouter {
 		this.descriptor = descriptor;
 	}
 
+	/*
+	 * Two bridges are the same when their lines are: the address and port,
+	 * and for a pluggable transport its name, arguments and real address
+	 * too.  The address of a transport's line is often a placeholder
+	 * (WebTunnel's IPv6 ones are mapped into 0.0.0.0/8), so two different
+	 * WebTunnel bridges can share it; compared by address alone, the second
+	 * was silently dropped.  The identity is left out: it may be learned
+	 * only on the first connection.
+	 */
 	@Override
 	public int hashCode() {
-		final int prime = 31;
-		int result = 1;
-		result = prime * result + ((address == null) ? 0 : address.hashCode());
-		result = prime * result + port;
-		return result;
+		return java.util.Objects.hash(address, port, transport, transportArguments, transportAddress);
 	}
 
 	@Override
@@ -89,24 +94,15 @@ public class BridgeRouterImpl implements BridgeRouter {
 		if (this == obj) {
 			return true;
 		}
-		if (obj == null) {
+		if (obj == null || getClass() != obj.getClass()) {
 			return false;
 		}
-		if (getClass() != obj.getClass()) {
-			return false;
-		}
-		BridgeRouterImpl other = (BridgeRouterImpl) obj;
-		if (address == null) {
-			if (other.address != null) {
-				return false;
-			}
-		} else if (!address.equals(other.address)) {
-			return false;
-		}
-		if (port != other.port) {
-			return false;
-		}
-		return true;
+		final BridgeRouterImpl other = (BridgeRouterImpl) obj;
+		return port == other.port
+				&& java.util.Objects.equals(address, other.address)
+				&& java.util.Objects.equals(transport, other.transport)
+				&& java.util.Objects.equals(transportArguments, other.transportArguments)
+				&& java.util.Objects.equals(transportAddress, other.transportAddress);
 	}
 
 	/*
