@@ -42,5 +42,18 @@ public interface Transport {
      * @throws IOException If the bridge cannot be reached; the bridge is
      *         then treated as down.
      */
+    /**
+     * Check the arguments of a bridge line for this transport when the
+     * line is loaded, so that a line that cannot work is reported and left
+     * out at once, rather than at every connection.  The message must not
+     * repeat the arguments: they may be the bridge's secret.  The default
+     * implementation accepts everything.
+     *
+     * @throws IllegalArgumentException If the bridge cannot be reached with these arguments.
+     * @since 3.0.0
+     */
+    default void checkArguments(Map<String, String> arguments) {
+    }
+
     Socket connect(InetSocketAddress bridge, Map<String, String> arguments, int timeoutMillis) throws IOException;
 }

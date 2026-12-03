@@ -314,6 +314,20 @@ public class TorClient {
         return Bridges.countWithoutFingerprint(config.getBridges());
     }
 
+    /**
+     * How many of the configured bridge lines cannot be used and are left
+     * out: their pluggable transport is not registered, or it refuses
+     * their arguments (a WebTunnel line with an empty url=, as
+     * bridges.torproject.org sometimes hands out).  The log says why,
+     * without the line; an application that does not show the log should
+     * tell the user to get other bridges.
+     *
+     * @since 3.0.0
+     */
+    public int getUnusableBridges() {
+        return Bridges.countUnusable(config);
+    }
+
     public TrafficInfo getTrafficInfo() {
         return trafficCounter.getTrafficInfo();
     }

@@ -104,6 +104,16 @@ public final class WebTunnelTransport implements Transport {
         return NAME;
     }
 
+    /** A line without a usable url= (an empty one, say) is refused, as the reference client refuses it. */
+    @Override
+    public void checkArguments(Map<String, String> arguments) {
+        try {
+            Target.parse(arguments);
+        } catch(IOException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
+    }
+
     @Override
     public Socket connect(InetSocketAddress bridge, Map<String, String> arguments, int timeoutMillis) throws IOException {
         final Target target = Target.parse(arguments);

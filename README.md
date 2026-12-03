@@ -255,6 +255,10 @@ config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B
 * **Other transports** (obfs4, Snowflake, meek) are not built in: their
   bridges are skipped with a warning, unless the application registers a
   `Transport` for them.
+* **Lines that cannot work are left out** when they are loaded, with a
+  warning: a transport that is not registered, or a WebTunnel line without
+  a usable `url=` (bridges.torproject.org sometimes hands out one with an
+  empty `url=`).  `TorClient#getUnusableBridges()` counts them.
 * **Keep the fingerprint**: without one, Orchid trusts whatever relay
   answers at the bridge's address, which a censor on the path can
   impersonate.  `TorClient#getBridgesWithoutFingerprint()` (since 3.0.0)
@@ -365,8 +369,9 @@ is a small app that does all of the following.  An app that embeds it should:
   the Tor network requires protocols that it lacks, as Tor does.  An app
   that shows `TorClient#getMissingRequiredProtocols()` to the user and
   prefers to go on may call `setRequireClientProtocols(false)`.
-* **Warn about bridges without a fingerprint**:
-  `TorClient#getBridgesWithoutFingerprint()` (since 3.0.0).
+* **Warn about bridges without a fingerprint, and those that cannot be
+  used**: `TorClient#getBridgesWithoutFingerprint()` and
+  `TorClient#getUnusableBridges()` (since 3.0.0).
 * **Test on a device or an emulator**: the sample's instrumented test
   (`gradlew connectedDebugAndroidTest` in `samples/android`) checks that a
   request through Orchid reaches check.torproject.org from Tor.

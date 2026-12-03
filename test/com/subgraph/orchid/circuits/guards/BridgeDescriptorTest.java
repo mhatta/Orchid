@@ -72,4 +72,37 @@ public class BridgeDescriptorTest {
 				com.subgraph.orchid.config.TorConfigBridgeLine.parse("Bridge 203.0.113.5:443"));
 		org.junit.Assert.assertEquals(2, Bridges.countWithoutFingerprint(lines));
 	}
+
+	private static final String FP = "0123456789ABCDEF0123456789ABCDEF01234567";
+
+	@Test
+	public void testBridgeLinesThatCannotBeUsedAreToldApart() {
+		// bridges.torproject.org sometimes hands out WebTunnel lines with an empty url=
+		final com.subgraph.orchid.config.TorConfigImpl config = new com.subgraph.orchid.config.TorConfigImpl();
+		final com.subgraph.orchid.config.TorConfigBridgeLine empty = com.subgraph.orchid.config.TorConfigBridgeLine.parse(
+				"webtunnel [2001:db8::5]:443 "+ FP +" url= ver=0.0.3");
+		final com.subgraph.orchid.config.TorConfigBridgeLine good = com.subgraph.orchid.config.TorConfigBridgeLine.parse(
+				"webtunnel [2001:db8::6]:443 "+ FP +" url=https://example.com/secret ver=0.0.3");
+		final com.subgraph.orchid.config.TorConfigBridgeLine obfs4 = com.subgraph.orchid.config.TorConfigBridgeLine.parse(
+				"obfs4 192.0.2.9:443 "+ FP +" cert=abc iat-mode=0");
+		final com.subgraph.orchid.config.TorConfigBridgeLine plain = com.subgraph.orchid.config.TorConfigBridgeLine.parse("192.0.2.1:443 "+ FP);
+		final String reason = Bridges.unusableReason(config, empty);
+		org.junit.Assert.assertNotNull(reason);
+		org.junit.Assert.assertTrue(reason, reason.contains("url="));
+		org.junit.Assert.assertNull(Bridges.unusableReason(config, good));
+		org.junit.Assert.assertNotNull(Bridges.unusableReason(config, obfs4));
+		org.junit.Assert.assertNull(Bridges.unusableReason(config, plain));
+		config.addBridge("webtunnel [2001:db8::5]:443 "+ FP +" url= ver=0.0.3");
+		config.addBridge("webtunnel [2001:db8::6]:443 "+ FP +" url=https://example.com/secret ver=0.0.3");
+		org.junit.Assert.assertEquals(1, Bridges.countUnusable(config));
+	}
+
+	@Test(timeout = 10000)
+	public void testNoUsableBridgeLineMeansNoBridgeRatherThanWaitingForEver() throws Exception {
+		final com.subgraph.orchid.config.TorConfigImpl config = new com.subgraph.orchid.config.TorConfigImpl();
+		config.setUseBridges(true);
+		config.addBridge("webtunnel [2001:db8::5]:443 "+ FP +" url= ver=0.0.3");
+		final Bridges bridges = new Bridges(config, org.easymock.EasyMock.createNiceMock(com.subgraph.orchid.DirectoryDownloader.class));
+		org.junit.Assert.assertNull(bridges.chooseRandomBridge(java.util.Collections.<com.subgraph.orchid.Router>emptySet()));
+	}
 }

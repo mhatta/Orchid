@@ -13,6 +13,7 @@ import com.subgraph.orchid.Router;
 import com.subgraph.orchid.RouterDescriptor;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.config.TorConfigBridgeLine;
+import com.subgraph.orchid.transport.Transport;
 import com.subgraph.orchid.crypto.TorPublicKey;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.crypto.TorRandom;
@@ -142,6 +143,39 @@ public class Bridges {
         }
     }
 	
+    /**
+     * Why this bridge line cannot be used, or null: its transport is not
+     * registered, or the transport refuses its arguments (a WebTunnel line
+     * with an empty url=, as bridges.torproject.org sometimes hands out).
+     * The reason names neither the address nor the arguments.
+     */
+    public static String unusableReason(TorConfig config, TorConfigBridgeLine line) {
+        if(line.getTransport() == null) {
+            return null;
+        }
+        final Transport transport = config.getTransport(line.getTransport());
+        if(transport == null) {
+            return "the pluggable transport \""+ line.getTransport() +"\" is not registered";
+        }
+        try {
+            transport.checkArguments(line.getArguments());
+            return null;
+        } catch(IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** How many of the configured bridge lines cannot be used: see TorClient#getUnusableBridges(). */
+    public static int countUnusable(TorConfig config) {
+        int n = 0;
+        for(TorConfigBridgeLine line: config.getBridges()) {
+            if(unusableReason(config, line) != null) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** How many of these bridge lines have no fingerprint: see TorClient#getBridgesWithoutFingerprint(). */
     public static int countWithoutFingerprint(List<TorConfigBridgeLine> lines) {
         int n = 0;
@@ -156,11 +190,22 @@ public class Bridges {
     private List<Runnable> createDownloadTasks() {
         final List<Runnable> tasks = new ArrayList<Runnable>();
         int withoutFingerprint = 0;
+        int unusable = 0;
         for(TorConfigBridgeLine line: config.getBridges()) {
+            final String reason = unusableReason(config, line);
+            if(reason != null) {
+                /* No address or arguments in the message: they are the bridge's secret */
+                logger.warn("A bridge line cannot be used and is left out: "+ reason);
+                unusable++;
+                continue;
+            }
             if(line.getFingerprint() == null) {
                 withoutFingerprint++;
             }
             tasks.add(new DescriptorDownloader(createBridgeFromLine(line)));
+        }
+        if(unusable > 0 && tasks.isEmpty()) {
+            logger.warn("None of the "+ unusable +" bridge lines can be used: Orchid cannot connect until usable bridges are configured");
         }
         if(withoutFingerprint > 0) {
             /* No address in the message: bridge addresses are meant to stay unpublished. */
@@ -173,6 +218,12 @@ public class Bridges {
 	
     private void startAllDownloadTasks() {
         final List<Runnable> tasks = createDownloadTasks();
+        if(tasks.isEmpty()) {
+            /* Nothing to wait for: chooseRandomBridge() says there is no usable bridge, rather than waiting for ever */
+            bridgesInitialized = true;
+            lock.notifyAll();
+            return;
+        }
         outstandingDownloadTasks.set(tasks.size());
         for(Runnable r: tasks) {
             final Thread thread = new Thread(r);
@@ -201,10 +252,6 @@ public class Bridges {
     private BridgeRouterImpl createBridgeFromLine(TorConfigBridgeLine line) {
         final BridgeRouterImpl bridge = new BridgeRouterImpl(line.getAddress(), line.getPort(), line.getTransport(), line.getArguments(),
                 line.getTransportAddress());
-        if(line.getTransport() != null && config.getTransport(line.getTransport()) == null) {
-            logger.warn("A bridge line names the pluggable transport \""+ line.getTransport()
-                    +"\", which is not registered: that bridge cannot be used");
-        }
         if(line.getFingerprint() != null) {
             bridge.setIdentity(line.getFingerprint());
         }
