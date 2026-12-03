@@ -58,14 +58,55 @@ public class ProxySessionsTest {
 	}
 
 	@Test
-	public void testAProfileWhoseKeysCouldNotBeKeptGetsEverythingRetired() {
+	public void testTheLeastRecentlyUsedProfileMakesRoomAndGetsEverythingRetired() {
 		final ProxySessions sessions = new ProxySessions();
 		final Socket s = new Socket();
 		for(int i = 0; i < ProxySessions.MAX_PROFILES; i++) {
 			sessions.request(s, "p"+ i, "k");
 		}
+		// p0 is used again, so p1 is the least recently used
+		sessions.request(s, "p0", "k");
 		sessions.request(s, "one too many", "k");
-		assertEquals(java.util.Collections.singleton(CircuitManager.ALL_ISOLATION_KEYS), sessions.takeKeys("one too many"));
+		assertEquals(java.util.Collections.singleton("k"), sessions.takeKeys("one too many"));
+		assertEquals(java.util.Collections.singleton("k"), sessions.takeKeys("p0"));
+		assertTrue(sessions.takeKeys("p1").contains(CircuitManager.ALL_ISOLATION_KEYS));
+		// Once is enough: its keys were taken
+		assertFalse(sessions.takeKeys("p1").contains(CircuitManager.ALL_ISOLATION_KEYS));
+	}
+
+	@Test
+	public void testAProfileNeverSeenHasNothingToRetire() {
+		// Up to 3.0.0, after MAX_PROFILES profiles, any new identity retired every circuit
+		final ProxySessions sessions = new ProxySessions();
+		final Socket s = new Socket();
+		for(int i = 0; i < ProxySessions.MAX_PROFILES * 3; i++) {
+			sessions.request(s, "p"+ i, "k");
+		}
+		assertTrue(sessions.takeKeys("never seen").isEmpty());
+	}
+
+	@Test
+	public void testAProfileEvictedAndBackStillGetsEverythingRetired() {
+		final ProxySessions sessions = new ProxySessions();
+		final Socket s = new Socket();
+		sessions.request(s, "app", "old");
+		for(int i = 0; i < ProxySessions.MAX_PROFILES; i++) {
+			sessions.request(s, "p"+ i, "k");
+		}
+		sessions.request(s, "app", "new");
+		final Set<String> keys = sessions.takeKeys("app");
+		assertTrue(keys.contains("new"));
+		assertTrue("the circuits of the forgotten keys too", keys.contains(CircuitManager.ALL_ISOLATION_KEYS));
+	}
+
+	@Test
+	public void testWhenEvenTheNamesAreForgottenEveryUnknownProfileRetiresEverything() {
+		final ProxySessions sessions = new ProxySessions();
+		final Socket s = new Socket();
+		for(int i = 0; i < ProxySessions.MAX_PROFILES + ProxySessions.MAX_EVICTED_PROFILES + 1; i++) {
+			sessions.request(s, "p"+ i, "k");
+		}
+		assertTrue(sessions.takeKeys("never seen").contains(CircuitManager.ALL_ISOLATION_KEYS));
 	}
 
 	@Test
