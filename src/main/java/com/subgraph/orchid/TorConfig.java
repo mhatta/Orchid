@@ -384,6 +384,26 @@ public interface TorConfig {
 		throw new UnsupportedOperationException("setRequireClientProtocols");
 	}
 
+	/**
+	 * Whether to encrypt relay cells with Counter Galois Onion (proposal
+	 * 359, Relay=6) with every hop that supports it and with which
+	 * congestion control is used, as Tor (since 0.4.9.12) and Arti do.  CGO
+	 * resists tagging attacks, which the original relay encryption does
+	 * not, and replaces its SHA-1 digests; a client without it stands out
+	 * to every relay.  On by default; turn it off only to compare.  The
+	 * default implementation returns true.
+	 *
+	 * @since 3.1.0
+	 */
+	default boolean getCounterGaloisOnion() {
+		return true;
+	}
+
+	/** See {@link #getCounterGaloisOnion()}.  The default implementation throws UnsupportedOperationException. */
+	default void setCounterGaloisOnion(boolean value) {
+		throw new UnsupportedOperationException("setCounterGaloisOnion");
+	}
+
 	/** The default of {@link #getMaxUnreadBytes()}: 64 MiB. */
 	long DEFAULT_MAX_UNREAD_BYTES = 64L << 20;
 

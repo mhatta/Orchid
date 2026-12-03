@@ -220,6 +220,9 @@ public final class TorConfigProperties {
         case "congestioncontrol":
             c.setCongestionControl(bool(v));
             return true;
+        case "countergaloisonion":
+            c.setCounterGaloisOnion(bool(v));
+            return true;
         case "circuitpadding":
             c.setCircuitPadding(bool(v));
             return true;

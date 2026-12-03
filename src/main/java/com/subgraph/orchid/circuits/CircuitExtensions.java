@@ -24,12 +24,33 @@ final class CircuitExtensions {
 	final static int CC_FIELD_REQUEST = 1;
 	/** Relay to client: congestion control is on; the body is SENDME_INC (1 byte). */
 	final static int CC_FIELD_RESPONSE = 2;
+	/**
+	 * Client to relay: turn these subprotocol versions on, or refuse the
+	 * circuit (proposal 346).  The body is a list of (protocol number,
+	 * version) byte pairs, sorted, without repeats.  The only version a
+	 * client may ask for this way is Relay=6, CGO.
+	 */
+	final static int SUBPROTOCOL_REQUEST = 3;
 
 	private CircuitExtensions() {}
 
 	/** The client message that asks for congestion control. */
 	static byte[] congestionControlRequest() {
 		return encode(new int[] { CC_FIELD_REQUEST }, new byte[][] { new byte[0] });
+	}
+
+	/**
+	 * The client message that asks for congestion control and, if
+	 * <code>cgo</code>, for Counter Galois Onion (Relay=6), as Tor and Arti
+	 * send them: CGO needs congestion control.
+	 */
+	static byte[] clientRequest(boolean cgo) {
+		if(!cgo) {
+			return congestionControlRequest();
+		}
+		final byte[] relayCgo = { (byte) com.subgraph.orchid.data.ProtocolVersions.RELAY_NUMBER,
+				(byte) com.subgraph.orchid.data.ProtocolVersions.RELAY_CRYPT_CGO };
+		return encode(new int[] { CC_FIELD_REQUEST, SUBPROTOCOL_REQUEST }, new byte[][] { new byte[0], relayCgo });
 	}
 
 	static byte[] encode(int[] types, byte[][] bodies) {

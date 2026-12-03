@@ -48,6 +48,7 @@ public class TorConfigImpl implements TorConfig {
         safeLogging = true;
         warnUnsafeSocks = true;
         congestionControl = true;
+        counterGaloisOnion = true;
         circuitPadding = true;
         clientRejectInternalAddress = true;
         handshakeV3Enabled = true;
@@ -91,6 +92,7 @@ public class TorConfigImpl implements TorConfig {
     private boolean safeLogging;
     private volatile boolean warnUnsafeSocks;
     private volatile boolean congestionControl;
+    private volatile boolean counterGaloisOnion;
     private volatile long maxUnreadBytes = DEFAULT_MAX_UNREAD_BYTES;
     private volatile boolean requireClientProtocols = true;
     private volatile boolean circuitPadding;
@@ -474,6 +476,16 @@ public class TorConfigImpl implements TorConfig {
 
     public void setCongestionControl(boolean value) {
         congestionControl = value;
+    }
+
+    @Override
+    public boolean getCounterGaloisOnion() {
+        return counterGaloisOnion;
+    }
+
+    @Override
+    public void setCounterGaloisOnion(boolean value) {
+        counterGaloisOnion = value;
     }
 
     @Override

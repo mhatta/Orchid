@@ -315,6 +315,11 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         return circuitManager.getCongestionControlParameters();
     }
 
+    /* Whether to ask hops that support it for Counter Galois Onion */
+    boolean useCounterGaloisOnion() {
+        return circuitManager != null && circuitManager.getConfig().getCounterGaloisOnion();
+    }
+
     CircuitPadding getPadding() {
         return padding;
     }

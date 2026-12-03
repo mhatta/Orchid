@@ -112,4 +112,49 @@ public interface CircuitNode {
 	byte[] dataCellReceived();
 
 	boolean decryptBackwardCell(Cell cell);
+
+	/**
+	 * Whether the relay cells of this hop are encrypted with Counter
+	 * Galois Onion (proposal 359): then they use the V1 relay message
+	 * format, whose cells hold 8 or 10 bytes less data, and SENDME tags of
+	 * 16 bytes.
+	 *
+	 * @since 3.1.0
+	 */
+	default boolean usesCounterGaloisOnion() {
+		return false;
+	}
+
+	/**
+	 * Prepare an outgoing cell for this hop, its length set: with the
+	 * original relay cryptography, add it to the 'forward' digest and put
+	 * the digest in; with CGO, convert it to the V1 format.  The cell is
+	 * then encrypted with {@link #encryptOriginatedCell(RelayCell)} for this
+	 * hop and {@link #encryptForwardCell(RelayCell)} for each hop before it.
+	 *
+	 * @since 3.1.0
+	 */
+	default void prepareForwardCell(RelayCell cell) {
+		updateForwardDigest(cell);
+		cell.setDigest(getForwardDigestBytes());
+	}
+
+	/**
+	 * Encrypt a cell that this hop is the destination of.
+	 *
+	 * @since 3.1.0
+	 */
+	default void encryptOriginatedCell(RelayCell cell) {
+		encryptForwardCell(cell);
+	}
+
+	/**
+	 * The length of the tag of an authenticated SENDME from or to this hop:
+	 * 20 bytes (a SHA-1 digest), or 16 with CGO.
+	 *
+	 * @since 3.1.0
+	 */
+	default int sendmeTagLength() {
+		return 20;
+	}
 }

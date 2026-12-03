@@ -25,6 +25,8 @@ public class NTorCircuitExtender {
     private final int handshakeType;
     /* Non null when congestion control is asked for */
     private final CongestionControlParameters congestionControl;
+    /* Whether CGO is asked for (only with congestion control) */
+    private final boolean cgo;
 
     public NTorCircuitExtender(CircuitExtender extender, Router router) {
         this(extender, router, null);
@@ -35,12 +37,21 @@ public class NTorCircuitExtender {
      *        for congestion control (with ntor-v3), or null.
      */
     NTorCircuitExtender(CircuitExtender extender, Router router, CongestionControlParameters congestionControl) {
+        this(extender, router, congestionControl, false);
+    }
+
+    /**
+     * @param cgo Whether to ask for Counter Galois Onion too (only with
+     *        congestion control).
+     */
+    NTorCircuitExtender(CircuitExtender extender, Router router, CongestionControlParameters congestionControl, boolean cgo) {
         this.extender = extender;
         this.router = router;
         this.congestionControl = congestionControl;
+        this.cgo = cgo && congestionControl != null;
         if(congestionControl != null) {
             this.kex = new TorNTorV3KeyAgreement(router.getEd25519Identity(), router.getNTorOnionKey(),
-                    TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, CircuitExtensions.congestionControlRequest());
+                    TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, CircuitExtensions.clientRequest(this.cgo));
             this.handshakeType = CircuitExtender.HANDSHAKE_TYPE_NTOR_V3;
         } else {
             this.kex = new TorNTorKeyAgreement(router.getIdentityHash(), router.getNTorOnionKey());
@@ -50,7 +61,7 @@ public class NTorCircuitExtender {
 
     CircuitNode extendTo() {
         final byte[] onion = kex.createOnionSkin();
-        logger.debug("Extending circuit to "+ router.getNickname() + " with "+ handshakeName() +" inside RELAY_EXTEND2");
+        logger.debug("Extending circuit to "+ router.getNickname() + " with "+ handshakeName() + (cgo ? " (CGO)" : "") +" inside RELAY_EXTEND2");
         final RelayCell cell = createExtend2Cell(onion);
         extender.sendRelayCell(cell);
         final RelayCell response = extender.receiveRelayResponse(RelayCell.RELAY_EXTENDED2, router);
@@ -105,21 +116,44 @@ public class NTorCircuitExtender {
     }
 
     private CircuitNode processPayload(byte[] payload) {
-        final byte[] keyMaterial = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
+        final byte[] keyMaterial = new byte[keyMaterialSize(cgo)];
         final byte[] verifyDigest = new byte[TorMessageDigest.TOR_DIGEST_SIZE];
         if(!kex.deriveKeysFromHandshakeResponse(payload, keyMaterial, verifyDigest)) {
             throw new TorException("Handshake with "+ router.getNickname() + " failed: bad authentication in RELAY_EXTENDED2");
         }
         final int sendmeInc = negotiatedSendmeIncrement(kex, congestionControl, router);
-        final CircuitNode node = extender.createNewNode(router, keyMaterial, verifyDigest);
+        checkCounterGaloisOnion(cgo, sendmeInc, router);
+        final CircuitNode node = extender.createNewNode(router, keyMaterial, verifyDigest, cgo);
+        java.util.Arrays.fill(keyMaterial, (byte) 0);
         enableCongestionControl(node, congestionControl, sendmeInc, router);
         return node;
+    }
+
+    /*
+     * The KDF's output before KH: Df | Db | Kf | Kb (72 bytes), or with
+     * CGO the forward and backward states K | N (2 x 80 bytes), as Tor and
+     * Arti split it.
+     */
+    static int keyMaterialSize(boolean cgo) {
+        return cgo ? CircuitNodeImpl.CGO_KEY_MATERIAL_SIZE : CircuitNodeCryptoState.KEY_MATERIAL_SIZE;
+    }
+
+    /*
+     * A relay that accepted the request for CGO uses it; CGO without
+     * congestion control is a protocol violation (the relay should have
+     * refused the circuit), and no relay cell could be read.
+     */
+    static void checkCounterGaloisOnion(boolean cgo, int sendmeInc, Router router) {
+        if(cgo && sendmeInc == 0) {
+            throw new TorException("Relay "+ router.getNickname() +" accepted CGO but not congestion control");
+        }
     }
 
     static void enableCongestionControl(CircuitNode node, CongestionControlParameters params, int sendmeInc, Router router) {
         if(sendmeInc > 0) {
             ((CircuitNodeImpl) node).enableCongestionControl(params, sendmeInc);
-            logger.debug("Congestion control with "+ router.getNickname() +", SENDME every "+ sendmeInc +" cells");
+            logger.debug("Congestion control with "+ router.getNickname() +", SENDME every "+ sendmeInc +" cells"
+                    + (node.usesCounterGaloisOnion() ? ", relay cells with CGO" : ""));
         }
     }
 

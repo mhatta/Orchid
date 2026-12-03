@@ -45,6 +45,10 @@ public class RelayCellImpl extends CellImpl implements RelayCell {
 		putShort(stream);		// Stream
 		putInt(0);				// Digest
 		putShort(0);			// Length	
+		if(node != null && node.usesCounterGaloisOnion()) {
+			// The V1 format of a CGO hop holds less data: see RelayCellFormatV1
+			cellBuffer.limit(cellBuffer.capacity() - RelayCellFormatV1.shortfall(relayCommand));
+		}
 	}
 
 	private RelayCellImpl(CircuitNode node, byte[] rawCell) {

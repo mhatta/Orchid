@@ -126,7 +126,17 @@ public class CircuitIO implements DashboardRenderable {
      */
     private RelayCell decryptRelayCell(Cell cell) {
         for(CircuitNode node: circuit.getNodeList()) {
-            if(node.decryptBackwardCell(cell)) {
+            final boolean recognized;
+            try {
+                recognized = node.decryptBackwardCell(cell);
+            } catch (TorException e) {
+                // A CGO cell of this hop that cannot be read (an unknown command, say)
+                logger.warn("Closing circuit "+ circuit +": protocol error, "+ e.getMessage());
+                sendDestroyCell(Cell.ERROR_PROTOCOL);
+                destroyCircuit("protocol error: "+ e.getMessage());
+                return null;
+            }
+            if(recognized) {
                 return RelayCellImpl.createFromCell(node, cell);
             }
         }
@@ -545,13 +555,18 @@ public class CircuitIO implements DashboardRenderable {
                 chooseRelayEarly(cell, targetNode);
                 logRelayCell("Sending:     ", cell);
                 cell.setLength();
-                targetNode.updateForwardDigest(cell);
-                cell.setDigest(targetNode.getForwardDigestBytes());
+                /*
+                 * The target hop's digest (or, with CGO, its V1 format and its
+                 * layer), then the SENDME tag to expect, then the layers of
+                 * the hops before it.
+                 */
+                targetNode.prepareForwardCell(cell);
+                targetNode.encryptOriginatedCell(cell);
                 if(isData) {
                     targetNode.dataCellSent(sendWindow);
                 }
 
-                for(CircuitNode node = targetNode; node != null; node = node.getPreviousNode()){
+                for(CircuitNode node = targetNode.getPreviousNode(); node != null; node = node.getPreviousNode()){
                     node.encryptForwardCell(cell);
                 }
 
@@ -678,7 +693,7 @@ public class CircuitIO implements DashboardRenderable {
                     return;
                 }
                 final int length = cell.getShort();
-                if(length != CircuitNodeImpl.SENDME_TAG_LEN || length > cell.cellBytesRemaining()) {
+                if(length != cell.getCircuitNode().sendmeTagLength() || length > cell.cellBytesRemaining()) {
                     rejectSendme(cell, "bad SENDME tag length "+ length);
                     return;
                 }
@@ -688,6 +703,11 @@ public class CircuitIO implements DashboardRenderable {
                 rejectSendme(cell, "unknown SENDME version "+ version);
                 return;
             }
+        }
+        if(tag == null && cell.getCircuitNode().usesCounterGaloisOnion()) {
+            // CGO came after authenticated SENDMEs: a hop that has it sends no others
+            rejectSendme(cell, "SENDME without a tag from a hop with CGO");
+            return;
         }
         if(!cell.getCircuitNode().processSendme(tag, hasSendingStreams())) {
             rejectSendme(cell, "SENDME does not match a DATA cell we sent");

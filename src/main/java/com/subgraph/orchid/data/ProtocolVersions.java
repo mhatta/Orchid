@@ -24,6 +24,12 @@ public final class ProtocolVersions {
 
 	/** Relay=4: the ntor-v3 handshake (proposal 332). */
 	public final static int RELAY_NTOR_V3 = 4;
+	/** Relay=5: the subprotocol request extension of ntor-v3 (proposal 346). @since 3.1.0 */
+	public final static int RELAY_NEGOTIATE_SUBPROTO = 5;
+	/** Relay=6: Counter Galois Onion relay cell encryption (proposal 359). @since 3.1.0 */
+	public final static int RELAY_CRYPT_CGO = 6;
+	/** The number of the Relay subprotocol in a subprotocol request (tor-spec, "Subprotocol versioning"). */
+	public final static int RELAY_NUMBER = 2;
 	/** FlowCtrl=2: congestion control (proposal 324). */
 	public final static int FLOW_CTRL_CC = 2;
 	/** Padding=2: the circuit padding machines for onion service circuits (proposal 302). */

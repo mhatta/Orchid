@@ -23,7 +23,9 @@ import com.subgraph.orchid.Connection;
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.circuits.cells.CellImpl;
+import com.subgraph.orchid.circuits.cells.RelayCellFormatV1;
 import com.subgraph.orchid.circuits.cells.RelayCellImpl;
+import com.subgraph.orchid.crypto.CounterGaloisOnion;
 import com.subgraph.orchid.circuits.hs.LinkSpecifier;
 import com.subgraph.orchid.crypto.Curve25519;
 import com.subgraph.orchid.crypto.NTorV3Server;
@@ -85,6 +87,18 @@ class FakeRelay implements Connection {
 		volatile int ccSendmeInc = 31;
 		volatile int handshakeType;
 		volatile boolean congestionControl;
+		/* Counter Galois Onion: whether this relay agrees to it when asked, and whether it is in use */
+		volatile boolean acceptCgo = true;
+		volatile boolean cgo;
+		/* Asked for in the last handshake */
+		volatile boolean cgoRequested;
+		/* The relay's states: towards the relay (outbound) and towards the client (inbound) */
+		CounterGaloisOnion cgoOut;
+		CounterGaloisOnion cgoIn;
+		/* The tag of the last cell recognized here (CGO) */
+		byte[] lastReceivedTag;
+		/* The relay command of each cell recognized here, as it arrived (CGO: before the conversion to V0) */
+		final List<byte[]> receivedV1Bodies = Collections.synchronizedList(new ArrayList<byte[]>());
 		/* Stream flow control cells received, by command */
 		final List<Integer> flowControlCells = Collections.synchronizedList(new ArrayList<Integer>());
 
@@ -214,21 +228,27 @@ class FakeRelay implements Connection {
 		hop.handshakeType = type;
 		final byte[] onionskin = new byte[cell.getShort()];
 		cell.getByteArray(onionskin);
-		final byte[] km = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
-		final byte[] reply;
-		if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR) {
-			reply = ntorServer(hop, onionskin, km);
-		} else if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR_V3) {
-			reply = ntorV3Server(hop, onionskin, km);
-		} else {
-			throw new IllegalStateException("Unexpected CREATE2 handshake type "+ type);
-		}
-		hop.state = relaySideState(km);
+		final byte[] reply = handshake(hop, type, onionskin);
 		final Cell created = CellImpl.createCell(circuitId, Cell.CREATED2);
 		created.putShort(reply.length);
 		created.putByteArray(reply);
 		created.resetToPayload();	// as if just read from the connection
 		circuit.deliverControlCell(created);
+	}
+
+	/* The relay side of CREATE2 or EXTEND2: the reply, with the hop's state set */
+	private static byte[] handshake(Hop hop, int type, byte[] onionskin) {
+		final byte[] reply;
+		if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR) {
+			final byte[] km = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
+			reply = ntorServer(hop, onionskin, km);
+			hop.state = relaySideState(km);
+		} else if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR_V3) {
+			reply = ntorV3Server(hop, onionskin);
+		} else {
+			throw new IllegalStateException("Unexpected handshake type "+ type);
+		}
+		return reply;
 	}
 
 	private void processCreateFast(Cell cell) {
@@ -247,9 +267,22 @@ class FakeRelay implements Connection {
 	}
 
 	private void processRelay(Cell cell) {
-		for(int i = 0; i < hops.size() && hops.get(i).state != null; i++) {
-			if(hops.get(i).state.decryptBackwardCell(cell)) {
-				hops.get(i).receivedLinkCommands.add(cell.getCommand());
+		for(int i = 0; i < hops.size() && (hops.get(i).state != null || hops.get(i).cgo); i++) {
+			final Hop hop = hops.get(i);
+			final boolean recognized;
+			if(hop.cgo) {
+				final byte[] tag = hop.cgoOut.relayDecryptOutbound(cell.getCommand(), cell.getCellBytes(), Cell.CELL_HEADER_LEN);
+				recognized = tag != null;
+				if(recognized) {
+					hop.lastReceivedTag = tag;
+					hop.receivedV1Bodies.add(Arrays.copyOfRange(cell.getCellBytes(), Cell.CELL_HEADER_LEN, Cell.CELL_LEN));
+					RelayCellFormatV1.toV0(cell.getCellBytes());
+				}
+			} else {
+				recognized = hop.state.decryptBackwardCell(cell);
+			}
+			if(recognized) {
+				hop.receivedLinkCommands.add(cell.getCommand());
 				processRelayAtHop(i, RelayCellImpl.createFromCell(null, asRelayCommand(cell)));
 				return;
 			}
@@ -289,7 +322,7 @@ class FakeRelay implements Connection {
 		hop.dataReceived++;
 		final int increment = hop.sendmeIncrement();
 		if(hop.dataReceived % increment == 0) {
-			hop.receivedDataTags.add(CircuitNodeImpl.sendmeTag(hop.state.getBackwardDigestBytes()));
+			hop.receivedDataTags.add(receivedTag(hop));
 		}
 		if(!hop.answerSendmes || hop.dataReceived % increment != 0) {
 			return;
@@ -298,11 +331,16 @@ class FakeRelay implements Connection {
 			sendBackward(index, RelayCell.RELAY_SENDME, 0, new byte[0]);
 			return;
 		}
-		final byte[] tag = CircuitNodeImpl.sendmeTag(hop.state.getBackwardDigestBytes());
+		final byte[] tag = receivedTag(hop);
 		if(hop.corruptSendmeTag) {
 			tag[0] ^= 1;
 		}
 		sendBackward(index, RelayCell.RELAY_SENDME, 0, sendmeV1Payload(tag));
+	}
+
+	/* The tag of the SENDME for the last cell received: the CGO tag, or the running digest */
+	private static byte[] receivedTag(Hop hop) {
+		return hop.cgo ? hop.lastReceivedTag.clone() : CircuitNodeImpl.sendmeTag(hop.state.getBackwardDigestBytes());
 	}
 
 	static byte[] sendmeV1Payload(byte[] tag) {
@@ -334,16 +372,7 @@ class FakeRelay implements Connection {
 		next.handshakeType = type;
 		final byte[] onionskin = new byte[cell.getShort()];
 		cell.getByteArray(onionskin);
-		final byte[] km = new byte[CircuitNodeCryptoState.KEY_MATERIAL_SIZE];
-		final byte[] reply;
-		if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR) {
-			reply = ntorServer(next, onionskin, km);
-		} else if(type == CircuitExtender.HANDSHAKE_TYPE_NTOR_V3) {
-			reply = ntorV3Server(next, onionskin, km);
-		} else {
-			throw new IllegalStateException("Unexpected EXTEND2 handshake type "+ type);
-		}
-		next.state = relaySideState(km);
+		final byte[] reply = handshake(next, type, onionskin);
 
 		final ByteBuffer bb = ByteBuffer.allocate(2 + reply.length);
 		bb.putShort((short) reply.length);
@@ -360,18 +389,31 @@ class FakeRelay implements Connection {
 		final RelayCellImpl cell = new RelayCellImpl(null, circuitId, streamId, relayCommand);
 		cell.putByteArray(data);
 		cell.setLength();
-		final CircuitNodeCryptoState state = hops.get(index).state;
-		state.updateForwardDigest(cell);
-		cell.setDigest(state.getForwardDigestBytes());
+		final Hop origin = hops.get(index);
+		final byte[] tag;
+		if(origin.cgo) {
+			RelayCellFormatV1.fromV0(cell.getCellBytes());
+			tag = origin.cgoIn.relayOriginate(Cell.RELAY, cell.getCellBytes(), Cell.CELL_HEADER_LEN);
+		} else {
+			final CircuitNodeCryptoState state = origin.state;
+			state.updateForwardDigest(cell);
+			cell.setDigest(state.getForwardDigestBytes());
+			tag = CircuitNodeImpl.sendmeTag(state.getForwardDigestBytes());
+			state.encryptForwardCell(cell);
+		}
 		if(relayCommand == RelayCell.RELAY_DATA) {
-			final Hop hop = hops.get(index);
-			hop.dataSent++;
-			if(hop.dataSent % hop.sendmeIncrement() == 0) {
-				hop.sentDataTags.add(CircuitNodeImpl.sendmeTag(state.getForwardDigestBytes()));
+			origin.dataSent++;
+			if(origin.dataSent % origin.sendmeIncrement() == 0) {
+				origin.sentDataTags.add(tag);
 			}
 		}
-		for(int i = index; i >= 0; i--) {
-			hops.get(i).state.encryptForwardCell(cell);
+		for(int i = index - 1; i >= 0; i--) {
+			final Hop h = hops.get(i);
+			if(h.cgo) {
+				h.cgoIn.relayEncryptInbound(Cell.RELAY, cell.getCellBytes(), Cell.CELL_HEADER_LEN);
+			} else {
+				h.state.encryptForwardCell(cell);
+			}
 		}
 		circuit.deliverRelayCell(cell);
 	}
@@ -402,16 +444,32 @@ class FakeRelay implements Connection {
 		return concat(y, auth);
 	}
 
-	/* The ntor-v3 handshake, relay side, answering a request for congestion control */
-	static byte[] ntorV3Server(Hop hop, byte[] onionskin, byte[] keyMaterialOut) {
+	/*
+	 * The ntor-v3 handshake, relay side, answering a request for congestion
+	 * control and, if the relay supports it (Relay=6 in its protocols) and
+	 * agrees, for CGO.  Sets the hop's state.
+	 */
+	static byte[] ntorV3Server(Hop hop, byte[] onionskin) {
 		// Decrypt the client's message first, with an empty reply, to see what it asks for
 		final byte[] y = clamp(new TorRandom().getBytes(32));
 		final NTorV3Server probe = NTorV3Server.respond(hop.ntorSecret, hop.ntorPublic, hop.ed25519Identity,
-				TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, onionskin, y, new byte[] { 0 }, keyMaterialOut.length);
+				TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, onionskin, y, new byte[] { 0 }, 1);
 		if(probe == null) {
 			throw new IllegalStateException("ntor-v3 onionskin is not addressed to "+ hop.nickname);
 		}
-		final boolean asked = CircuitExtensions.parse(probe.clientMessage).containsKey(CircuitExtensions.CC_FIELD_REQUEST);
+		final java.util.Map<Integer, byte[]> request = CircuitExtensions.parse(probe.clientMessage);
+		final boolean asked = request.containsKey(CircuitExtensions.CC_FIELD_REQUEST);
+		final byte[] subprotocols = request.get(CircuitExtensions.SUBPROTOCOL_REQUEST);
+		hop.cgoRequested = subprotocols != null;
+		if(subprotocols != null) {
+			if(!Arrays.equals(subprotocols, new byte[] { 2, 6 })) {
+				throw new IllegalStateException("Unexpected subprotocol request "+ Arrays.toString(subprotocols));
+			}
+			if(!ProtocolVersions.parse(hop.protocols).supports("Relay", 6) || !asked) {
+				// A relay refuses a circuit with a request it cannot honour
+				throw new IllegalStateException("CGO asked of a relay that cannot use it");
+			}
+		}
 		final byte[] serverMessage;
 		if(asked && hop.ccSendmeInc > 0) {
 			hop.congestionControl = true;
@@ -420,9 +478,17 @@ class FakeRelay implements Connection {
 		} else {
 			serverMessage = new byte[] { 0 };
 		}
+		hop.cgo = subprotocols != null && hop.acceptCgo;
+		final int keyLength = hop.cgo ? CircuitNodeImpl.CGO_KEY_MATERIAL_SIZE : CircuitNodeCryptoState.KEY_MATERIAL_SIZE;
 		final NTorV3Server s = NTorV3Server.respond(hop.ntorSecret, hop.ntorPublic, hop.ed25519Identity,
-				TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, onionskin, y, serverMessage, keyMaterialOut.length);
-		System.arraycopy(s.keyMaterial, 0, keyMaterialOut, 0, keyMaterialOut.length);
+				TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, onionskin, y, serverMessage, keyLength);
+		if(hop.cgo) {
+			hop.cgoOut = new CounterGaloisOnion(s.keyMaterial, 0);
+			hop.cgoIn = new CounterGaloisOnion(s.keyMaterial, CounterGaloisOnion.STATE_SEED_LEN);
+			hop.state = null;
+		} else {
+			hop.state = relaySideState(s.keyMaterial);
+		}
 		return s.reply;
 	}
 

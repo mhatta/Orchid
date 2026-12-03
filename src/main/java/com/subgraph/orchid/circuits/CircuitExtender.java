@@ -42,9 +42,17 @@ public class CircuitExtender {
         this.circuit = circuit;
     }
 
+    /* For tests: whether to ask for CGO, instead of the configuration's choice */
+    private Boolean cgoOverride;
+
     /* For tests */
     void setCongestionControlParameters(CongestionControlParameters params) {
         this.congestionControlOverride = params;
+    }
+
+    /* For tests */
+    void setCounterGaloisOnion(boolean cgo) {
+        this.cgoOverride = cgo;
     }
 
     /**
@@ -62,11 +70,12 @@ public class CircuitExtender {
 
     private CircuitNode createNtorTo(Router targetRouter) {
         final CongestionControlParameters cc = congestionControlFor(targetRouter);
+        final boolean cgo = counterGaloisOnionFor(targetRouter, cc);
         final TorKeyAgreement kex;
         if(cc != null) {
-            logger.debug("Creating first hop to "+ targetRouter + " with CREATE2 (ntor-v3)");
+            logger.debug("Creating first hop to "+ targetRouter + " with CREATE2 (ntor-v3"+ (cgo ? ", CGO" : "") +")");
             kex = new TorNTorV3KeyAgreement(targetRouter.getEd25519Identity(), targetRouter.getNTorOnionKey(),
-                    TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, CircuitExtensions.congestionControlRequest());
+                    TorNTorV3KeyAgreement.CIRCUIT_EXTEND_VERIFICATION, CircuitExtensions.clientRequest(cgo));
         } else {
             logger.debug("Creating first hop to "+ targetRouter + " with CREATE2 (ntor)");
             kex = new TorNTorKeyAgreement(targetRouter.getIdentityHash(), targetRouter.getNTorOnionKey());
@@ -85,9 +94,19 @@ public class CircuitExtender {
         }
         final byte[] reply = new byte[length];
         response.getByteArray(reply);
-        final CircuitNode node = appendFirstHop(targetRouter, kex, reply);
-        NTorCircuitExtender.enableCongestionControl(node, cc,
-                NTorCircuitExtender.negotiatedSendmeIncrement(kex, cc, targetRouter), targetRouter);
+        final byte[] keyMaterial = new byte[NTorCircuitExtender.keyMaterialSize(cgo)];
+        final byte[] verifyHash = new byte[TorMessageDigest.TOR_DIGEST_SIZE];
+        if(!kex.deriveKeysFromHandshakeResponse(reply, keyMaterial, verifyHash)) {
+            throw new TorException("Handshake with "+ targetRouter + " failed: bad authentication in reply");
+        }
+        final int sendmeInc = NTorCircuitExtender.negotiatedSendmeIncrement(kex, cc, targetRouter);
+        NTorCircuitExtender.checkCounterGaloisOnion(cgo, sendmeInc, targetRouter);
+        final CircuitNode node = cgo
+                ? CircuitNodeImpl.createCgoNode(targetRouter, null, keyMaterial)
+                : CircuitNodeImpl.createFirstHop(targetRouter, keyMaterial, verifyHash);
+        java.util.Arrays.fill(keyMaterial, (byte) 0);
+        circuit.appendNode(node);
+        NTorCircuitExtender.enableCongestionControl(node, cc, sendmeInc, targetRouter);
         return node;
     }
 
@@ -150,8 +169,29 @@ public class CircuitExtender {
             throw new TorException("Cannot extend to "+ targetRouter.getNickname() + ": no ntor onion key known");
         }
         final CongestionControlParameters cc = congestionControlFor(targetRouter);
-        final NTorCircuitExtender nce = new NTorCircuitExtender(this, targetRouter, cc);
+        final NTorCircuitExtender nce = new NTorCircuitExtender(this, targetRouter, cc, counterGaloisOnionFor(targetRouter, cc));
         return nce.extendTo();
+    }
+
+    /*
+     * Whether to ask targetRouter for Counter Galois Onion: when congestion
+     * control is asked for too (CGO needs it), the configuration allows it,
+     * and the relay supports the subprotocol request (Relay=5) and CGO
+     * (Relay=6).  As Tor and Arti decide: a relay that supports CGO
+     * refuses the circuit if CGO is asked for without congestion control.
+     */
+    private boolean counterGaloisOnionFor(Router targetRouter, CongestionControlParameters cc) {
+        if(cc == null) {
+            return false;
+        }
+        final boolean wanted = (cgoOverride != null) ? cgoOverride.booleanValue() : circuit.useCounterGaloisOnion();
+        if(!wanted) {
+            return false;
+        }
+        final ProtocolVersions protocols = targetRouter.getProtocols();
+        return protocols != null
+                && protocols.supports(ProtocolVersions.RELAY, ProtocolVersions.RELAY_NEGOTIATE_SUBPROTO)
+                && protocols.supports(ProtocolVersions.RELAY, ProtocolVersions.RELAY_CRYPT_CGO);
     }
 
     /* The parameters to ask targetRouter for congestion control with, or null not to */
@@ -231,7 +271,13 @@ public class CircuitExtender {
 
 
     public CircuitNode createNewNode(Router r, byte[] keyMaterial, byte[] verifyDigest) {
-        final CircuitNode node = CircuitNodeImpl.createNode(r, circuit.getFinalCircuitNode(), keyMaterial, verifyDigest);
+        return createNewNode(r, keyMaterial, verifyDigest, false);
+    }
+
+    CircuitNode createNewNode(Router r, byte[] keyMaterial, byte[] verifyDigest, boolean cgo) {
+        final CircuitNode node = cgo
+                ? CircuitNodeImpl.createCgoNode(r, circuit.getFinalCircuitNode(), keyMaterial)
+                : CircuitNodeImpl.createNode(r, circuit.getFinalCircuitNode(), keyMaterial, verifyDigest);
         logger.debug("Adding new circuit node for "+ r.getNickname());
         circuit.appendNode(node);
         return node;

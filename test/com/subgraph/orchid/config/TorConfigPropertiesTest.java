@@ -58,6 +58,7 @@ public class TorConfigPropertiesTest {
 				+ "\n"
 				+ "SafeSocks 1\n"
 				+ "CongestionControl 0\n"
+				+ "CounterGaloisOnion 0\n"
 				+ "ClientRejectInternalAddresses 0\n"
 				+ "SocksTimeout 30\n"
 				+ "NewCircuitPeriod 15 sec\n"
@@ -66,12 +67,14 @@ public class TorConfigPropertiesTest {
 		final TorConfigImpl c = new TorConfigImpl();
 		final List<String> problems = TorConfigProperties.applyTorrc(c, new StringReader(torrc));
 		assertEquals(problems.toString(), 1, problems.size());
-		assertTrue(problems.get(0), problems.get(0).startsWith("line 12: bad value for StrictNodes"));
+		assertTrue(problems.get(0), problems.get(0).startsWith("line 13: bad value for StrictNodes"));
 		assertEquals(2, c.getBridges().size());
 		assertEquals("obfs4", c.getBridges().get(1).getTransport());
 		assertEquals("abc", c.getBridges().get(1).getArguments().get("cert"));
 		assertTrue(c.getSafeSocks());
 		assertFalse(c.getCongestionControl());
+		assertFalse(c.getCounterGaloisOnion());
+		assertTrue(new TorConfigImpl().getCounterGaloisOnion());
 		assertFalse(c.getClientRejectInternalAddress());
 		assertEquals(30000, c.getSocksTimeout());
 		assertEquals(15000, c.getNewCircuitPeriod());
