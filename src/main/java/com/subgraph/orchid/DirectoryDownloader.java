@@ -15,6 +15,18 @@ public interface DirectoryDownloader {
 	
 	ConsensusDocument downloadCurrentConsensus(boolean useMicrodescriptors) throws DirectoryRequestFailedException;
 	ConsensusDocument downloadCurrentConsensus(boolean useMicrodescriptors, DirectoryCircuit circuit) throws DirectoryRequestFailedException;
+
+	/**
+	 * Download the current consensus, as a diff from <code>base</code>
+	 * where the directory cache has one (DirCache=2), and in full
+	 * otherwise.  The default implementation ignores <code>base</code>.
+	 *
+	 * @param base The consensus the client has, of the same flavor, or null.
+	 * @since 3.1.0
+	 */
+	default ConsensusDocument downloadCurrentConsensus(boolean useMicrodescriptors, ConsensusDocument base) throws DirectoryRequestFailedException {
+		return downloadCurrentConsensus(useMicrodescriptors);
+	}
 	
 	List<KeyCertificate> downloadKeyCertificates(Set<RequiredCertificate> required) throws DirectoryRequestFailedException;
 	List<KeyCertificate> downloadKeyCertificates(Set<RequiredCertificate> required, DirectoryCircuit circuit) throws DirectoryRequestFailedException;

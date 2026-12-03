@@ -127,6 +127,17 @@ public class ConsensusDocumentParserTest {
 		assertTrue(doc.getRequiredClientProtocols().missingFrom(ProtocolVersions.ORCHID_CLIENT).isEmpty());
 	}
 
+	/* Consensus diffs (3.1.0) apply to the text Orchid keeps, so it must be the text received */
+	@Test
+	public void testTheParsedConsensusKeepsItsText() {
+		final String text = consensus("params cc_alg=2");
+		final ConsensusDocument doc = parse(text).getDocument();
+		assertEquals(text, doc.getRawDocumentData());
+		assertArrayEquals(com.subgraph.orchid.directory.downloader.ConsensusDiff.signedDigest(text),
+				com.subgraph.orchid.crypto.Keccak.sha3_256().update(
+						text.substring(0, text.indexOf("directory-signature ") + "directory-signature ".length()).getBytes(ASCII)).digest());
+	}
+
 	@Test
 	public void testMalformedParameterIsSkipped() {
 		final BasicDocumentParsingResult<ConsensusDocument> result = parse(consensus("params bad=notanumber cc_alg=2 also*bad=1 weird"));

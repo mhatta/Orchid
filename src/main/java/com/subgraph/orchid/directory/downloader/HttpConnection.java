@@ -91,6 +91,11 @@ public class HttpConnection {
     }
 
     public void sendGetRequest(String request) throws IOException {
+        sendGetRequest(request, java.util.Collections.<String, String>emptyMap());
+    }
+
+    /** With these headers too (names and values of plain ASCII, without CR or LF). @since 3.1.0 */
+    public void sendGetRequest(String request, Map<String, String> extraHeaders) throws IOException {
         final StringBuilder sb = new StringBuilder();
         sb.append("GET ");
         sb.append(request);
@@ -100,6 +105,12 @@ public class HttpConnection {
         sb.append(" HTTP/1.0\r\n");
         if(hostname != null) {
             sb.append("Host: "+ hostname +"\r\n");
+        }
+        for(Map.Entry<String, String> h: extraHeaders.entrySet()) {
+            if(!h.getKey().matches("[A-Za-z0-9-]+") || !h.getValue().matches("[\\x20-\\x7E]*")) {
+                throw new IllegalArgumentException("Bad HTTP header");
+            }
+            sb.append(h.getKey()).append(": ").append(h.getValue()).append("\r\n");
         }
         sb.append("\r\n");
         logger.debug("-----------------\r\n"+sb.toString()+"-----------------");

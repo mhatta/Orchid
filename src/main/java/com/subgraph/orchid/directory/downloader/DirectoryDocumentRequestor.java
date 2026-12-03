@@ -46,6 +46,11 @@ public class DirectoryDocumentRequestor {
 		return fetchSingleDocument(new ConsensusFetcher(useMicrodescriptors), CircuitManager.DIRECTORY_PURPOSE_CONSENSUS);
 	}
 
+	/** As a diff from <code>base</code> if the cache has one. @since 3.1.0 */
+	public ConsensusDocument downloadCurrentConsensus(boolean useMicrodescriptors, ConsensusDocument base) throws DirectoryRequestFailedException {
+		return fetchSingleDocument(new ConsensusFetcher(useMicrodescriptors, base), CircuitManager.DIRECTORY_PURPOSE_CONSENSUS);
+	}
+
 	public List<KeyCertificate> downloadKeyCertificates(Set<RequiredCertificate> required) throws DirectoryRequestFailedException {
 		return fetchDocuments(new CertificateFetcher(required), CircuitManager.DIRECTORY_PURPOSE_CERTIFICATES);
 	}

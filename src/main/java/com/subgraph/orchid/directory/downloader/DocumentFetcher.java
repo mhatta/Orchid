@@ -16,7 +16,12 @@ public abstract class DocumentFetcher<T> {
     protected final static DocumentParserFactory PARSER_FACTORY = new DocumentParserFactoryImpl();
 
     abstract String getRequestPath();
-    abstract DocumentParser<T> createParser(ByteBuffer response);
+    abstract DocumentParser<T> createParser(ByteBuffer response) throws DirectoryRequestFailedException;
+
+    /** Headers to send with the request, besides Host: none by default. */
+    java.util.Map<String, String> getRequestHeaders() {
+        return Collections.emptyMap();
+    }
 
     public List<T> requestDocuments(HttpConnection httpConnection) throws IOException, DirectoryRequestFailedException {
         logger.debug("httpConnection.getHost(): "+httpConnection.getHost());
@@ -30,7 +35,7 @@ public abstract class DocumentFetcher<T> {
 
     private ByteBuffer makeRequest(HttpConnection httpConnection) throws IOException, DirectoryRequestFailedException {
         logger.debug("getRequestPath(): "+getRequestPath());
-        httpConnection.sendGetRequest(getRequestPath());
+        httpConnection.sendGetRequest(getRequestPath(), getRequestHeaders());
         httpConnection.readResponse();
         logger.debug("httpConnection.getStatusCode(): "+httpConnection.getStatusCode());
         if(httpConnection.getStatusCode() == 200) {

@@ -1,0 +1,3 @@
+consensus1.txt, consensus2.txt and diff1.txt: from Arti (tor-consdiff 0.49.0,
+testdata/; MIT OR Apache-2.0).  words-*.txt: made with Python's difflib for
+Orchid's tests (a 1000-line document, its successor, and the diff).

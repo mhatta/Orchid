@@ -113,6 +113,26 @@ public class DirectoryDownloaderImpl implements DirectoryDownloader {
         return requestor.downloadCurrentConsensus(useMicrodescriptors);
     }
 
+    /*
+     * With a diff when the cache has one.  A diff that cannot be applied
+     * (malformed, for another consensus, or giving another document than
+     * it names) is not an attack on anything: the full consensus is
+     * fetched instead, as Tor does.
+     */
+    @Override
+    public ConsensusDocument downloadCurrentConsensus(boolean useMicrodescriptors, ConsensusDocument base) throws DirectoryRequestFailedException {
+        if(base == null || base.getRawDocumentData() == null) {
+            return downloadCurrentConsensus(useMicrodescriptors);
+        }
+        try {
+            final DirectoryDocumentRequestor requestor = new DirectoryDocumentRequestor(openCircuit(), initializationTracker);
+            return requestor.downloadCurrentConsensus(useMicrodescriptors, base);
+        } catch (ConsensusFetcher.DiffFailedException e) {
+            logger.info("Fetching the full consensus: "+ e.getMessage());
+            return downloadCurrentConsensus(useMicrodescriptors);
+        }
+    }
+
     @Override
     public List<KeyCertificate> downloadKeyCertificates(Set<RequiredCertificate> required) throws DirectoryRequestFailedException {
         return downloadKeyCertificates(required, openCircuit());

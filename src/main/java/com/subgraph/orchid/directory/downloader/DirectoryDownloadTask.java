@@ -217,7 +217,9 @@ public class DirectoryDownloadTask implements Runnable {
     private class DownloadConsensusTask implements Runnable {
         public void run() {
             try {
-                final ConsensusDocument consensus = downloader.downloadCurrentConsensus(useMicrodescriptors());
+                // A diff from the consensus we have, if the cache has one (DirCache=2)
+                final ConsensusDocument consensus = downloader.downloadCurrentConsensus(useMicrodescriptors(),
+                        directory.getCurrentConsensusDocument());
                 setCurrentConsensus(consensus);
                 directory.addConsensusDocument(consensus, false);
             } catch (DirectoryRequestFailedException e) {
