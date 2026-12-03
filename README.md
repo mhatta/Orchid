@@ -31,7 +31,12 @@ only) and with onion services that offer it, with XON/XOFF stream flow
 control that advises the application's read rate; runs the client side of
 the **padding machines of onion service circuits**
 ([proposal 302](https://spec.torproject.org/proposals/302-padding-machines-for-onion-clients.html));
-and sends RELAY_EARLY cells as Tor does.  Like Tor, it refuses to carry
+and sends RELAY_EARLY cells as Tor does.  Since 3.1.0 it encrypts relay
+cells with **Counter Galois Onion** (CGO,
+[proposal 359](https://spec.torproject.org/proposals/359-cgo-redux.html))
+with every hop that supports it, as Tor (since 0.4.9.12) and Arti do, and
+fetches the consensus as a **diff** from the one it has where the directory
+cache offers one.  Like Tor, it refuses to carry
 streams while the network requires protocols of clients that it lacks
 (since 3.0.0; `TorConfig#setRequireClientProtocols(false)` turns that off,
 and `TorClient#getMissingRequiredProtocols()` says what is missing).
@@ -41,9 +46,8 @@ Where plain bridges are blocked, Orchid reaches bridges through
 to a web site; see [Bridges](#bridges) below.
 
 Orchid does not yet speak some newer parts of the protocol that Tor and Arti
-use: Counter Galois Onion relay encryption, conflux, proof of work for onion
-services, and consensus diffs; and of the pluggable transports it has only
-WebTunnel (others can be plugged in through
+use: conflux and proof of work for onion services; and of the pluggable
+transports it has only WebTunnel (others can be plugged in through
 `com.subgraph.orchid.transport.Transport`).  Relays and network observers can
 therefore tell an Orchid client from a Tor client, and there are far fewer
 Orchid users to blend in with: the anonymity set is smaller than Tor's.  Use
@@ -51,8 +55,6 @@ Tor Browser where that matters.
 
 | Difference from Tor | Who can see it |
 |---|---|
-| No Counter Galois Onion (CGO) relay encryption | every relay of a circuit |
-| No consensus diffs (DirCache=2): the whole consensus is fetched | the directory guard |
 | TLS ClientHello of the Java platform (JSSE, or Conscrypt on Android) | the network, censors, the guard |
 | No conflux | the exit |
 | No proof of work for onion services | onion services under attack |
@@ -189,7 +191,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:3.0.0'
+    implementation 'org.mhatta:orchid:3.1.0'
 }
 ```
 
@@ -197,7 +199,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>3.0.0</version>
+  <version>3.1.0</version>
 </dependency>
 ```
 
@@ -247,11 +249,15 @@ config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B
   authorities and the host name (or only against the pinned chain of
   `cert=`, as the reference client does), an HTTP upgrade to the path, and
   the Tor link inside.  `servername=` and `addr=` are read as well.  The address of the line is a placeholder.  The server's name
-  is looked up with the system's resolver and sent as the TLS server name,
-  so the network sees which site is visited, but not the path, the bridge's
-  secret.  To use other certificate authorities (an old Android release
-  without a current root, say), register
-  `new WebTunnelTransport(trustManager)` with `TorConfig#registerTransport()`.
+  is looked up with the system's resolver (within the connection's timeout,
+  since 3.1.0) and sent as the TLS server name, so the network sees which
+  site is visited, but not the path, the bridge's secret.  The system's
+  lookup usually goes to the network's DNS server in the clear, where a
+  censor can block it; on Android, Private DNS keeps it from the network.
+  To use other certificate authorities (an old Android release without a
+  current root, say), or another resolver (DNS over HTTPS, say; since
+  3.1.0), register `new WebTunnelTransport(trustManager, resolver)` with
+  `TorConfig#registerTransport()`.
 * **Other transports** (obfs4, Snowflake, meek) are not built in: their
   bridges are skipped with a warning, unless the application registers a
   `Transport` for them.
