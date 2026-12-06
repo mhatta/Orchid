@@ -24,6 +24,7 @@ public class CircuitPathChooser {
 		return new CircuitPathChooser(config, directory, new CircuitNodeChooser(config, directory));
 	}
 
+	private final TorConfig config;
 	private final Directory directory;
 	private final CircuitNodeChooser nodeChooser;
 	
@@ -32,6 +33,7 @@ public class CircuitPathChooser {
 	private VanguardsLite vanguards;
 	
 	CircuitPathChooser(TorConfig config, Directory directory, CircuitNodeChooser nodeChooser) {
+		this.config = config;
 		this.directory = directory;
 		this.nodeChooser = nodeChooser;
 		this.entryGuards = null;
@@ -282,6 +284,9 @@ public class CircuitPathChooser {
 
 	// Are routers r1 and r2 in the same /16 network
 	private boolean areInSameSlash16(Router r1, Router r2) {
+		if(config != null && !config.getEnforceDistinctSubnets()) {
+			return false;
+		}
 		final IPv4Address a1 = r1.getAddress();
 		final IPv4Address a2 = r2.getAddress();
 		if(a1 == null || a2 == null) {

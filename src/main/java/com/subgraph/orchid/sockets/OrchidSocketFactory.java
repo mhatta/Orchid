@@ -1,6 +1,8 @@
 package com.subgraph.orchid.sockets;
 
+import java.io.FilterOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -122,7 +124,30 @@ public class OrchidSocketFactory extends SocketFactory {
 			return new AndroidSocket(impl);
 		} else {
 			// call protected constructor
-			return new Socket(impl) {};
+			return new Socket(impl) {
+				/*
+				 * Since JDK 13 (JEP 353) java.net.Socket wraps the stream of a
+				 * custom SocketImpl in Socket$SocketOutputStream, which does
+				 * not pass flush() on.  TorOutputStream sends a partly filled
+				 * cell only on flush(), so a request shorter than a cell would
+				 * wait until the stream is closed.  Pass flush() on ourselves.
+				 */
+				@Override
+				public OutputStream getOutputStream() throws IOException {
+					final OutputStream out = super.getOutputStream();
+					final OutputStream raw = impl.getOutputStream();
+					return new FilterOutputStream(out) {
+						@Override
+						public void write(byte[] b, int off, int len) throws IOException {
+							out.write(b, off, len);
+						}
+						@Override
+						public void flush() throws IOException {
+							raw.flush();
+						}
+					};
+				}
+			};
 		}
 	}
 }
