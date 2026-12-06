@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace 'org.mhatta.orchid.sample'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'org.mhatta.orchid.sample'
