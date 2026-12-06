@@ -79,7 +79,7 @@ public class OrchidSocketImpl extends SocketImpl {
 
 	@Override
 	protected void connect(InetAddress address, int port) throws IOException {
-		doConnect(addressToName(address), port);
+		doConnect(addressToName(address), port, 0);
 	}
 
 	@Override
@@ -90,7 +90,7 @@ public class OrchidSocketImpl extends SocketImpl {
 		}
 		final InetSocketAddress inetAddress = (InetSocketAddress) address;
 		
-		doConnect(addressToName(inetAddress), inetAddress.getPort());
+		doConnect(addressToName(inetAddress), inetAddress.getPort(), timeout);
 	}
 	
 	/*
@@ -123,7 +123,13 @@ public class OrchidSocketImpl extends SocketImpl {
 		return address.getHostAddress();
 	}
 
-	private void doConnect(String host, int port) throws IOException {
+	/*
+	 * The timeout of Socket#connect(SocketAddress, int) bounds the whole
+	 * opening of the stream, retries on other circuits included (since
+	 * 3.1.1; before, it was ignored).  0 means Orchid's own limit, 2
+	 * minutes.
+	 */
+	private void doConnect(String host, int port, int timeout) throws IOException {
 		Stream stream;
 
 		// Try to avoid holding the stream lock here whilst calling into torclient to avoid accidental inversions.
@@ -136,12 +142,12 @@ public class OrchidSocketImpl extends SocketImpl {
 			throw new SocketException("Already connected");
 
 		try {
-			stream = torClient.openExitStreamTo(host, port, isolationKey);
+			stream = torClient.openExitStreamTo(host, port, isolationKey, timeout);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new SocketException("connect() interrupted");
 		} catch (TimeoutException e) {
-			throw new SocketTimeoutException();
+			throw new SocketTimeoutException("connect timed out");
 		} catch (OpenFailedException e) {
 			throw new ConnectException(e.getMessage());
 		}

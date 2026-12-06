@@ -514,6 +514,12 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	@Override
 	public Stream openExitStreamTo(String hostname, int port, String isolationKey)
 			throws InterruptedException, TimeoutException, OpenFailedException {
+		return openExitStreamTo(hostname, port, isolationKey, 0);
+	}
+
+	@Override
+	public Stream openExitStreamTo(String hostname, int port, String isolationKey, long timeoutMillis)
+			throws InterruptedException, TimeoutException, OpenFailedException {
 		final String name = normalizeHostname(hostname);
 		dormantController.noteClientActivity();
 		checkClientProtocols();
@@ -523,7 +529,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		validateHostname(name);
 		checkIsolationGroupLimit(isolationKey);
 		circuitCreationTask.predictPort(port);
-		return pendingExitStreams.openExitStream(name, port, isolationKey);
+		return pendingExitStreams.openExitStream(name, port, isolationKey, timeoutMillis);
 	}
 
 	/**

@@ -369,6 +369,20 @@ public class TorClient {
     }
 
     /**
+     * Open a stream as {@link #openExitStreamTo(String, int, String)} does,
+     * giving up after <code>timeoutMillis</code> (0: after 2 minutes, as
+     * Tor's SocksTimeout).  A name that 3 exit relays cannot resolve fails
+     * at once.  Streams to onion services do not take the timeout yet.
+     * See {@link CircuitManager#openExitStreamTo(String, int, String, long)}.
+     *
+     * @since 3.1.1
+     */
+    public Stream openExitStreamTo(String hostname, int port, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+        ensureStarted();
+        return circuitManager.openExitStreamTo(hostname, port, isolationKey, timeoutMillis);
+    }
+
+    /**
      * A SocketFactory whose sockets use circuits of their own, shared only
      * with sockets of factories with the same isolation key.
      */

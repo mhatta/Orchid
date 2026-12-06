@@ -24,10 +24,14 @@ public class StreamExitRequest implements ExitTarget {
 	@GuardedBy("requestCompletionLock") private CompletionStatus completionStatus;	
 	@GuardedBy("requestCompletionLock") private Stream stream;
 	@GuardedBy("requestCompletionLock") private int streamOpenFailReason;
+	@GuardedBy("requestCompletionLock") private boolean abandoned;
 	
 	@GuardedBy("this") private boolean isReserved;
 	@GuardedBy("this") private int retryCount;
 	@GuardedBy("this") private long specificTimeout;
+	@GuardedBy("this") private int resolveFailures;
+	/* System.nanoTime() by which the stream must be open, or 0 for none */
+	private volatile long deadline;
 
 	StreamExitRequest(Object requestCompletionLock, IPv4Address address, int port) {
 		this(requestCompletionLock, address, port, null);
@@ -80,14 +84,39 @@ public class StreamExitRequest implements ExitTarget {
 		specificTimeout = timeout;
 	}
 	
-	public synchronized long getStreamTimeout() {
-		if(specificTimeout > 0) {
-			return specificTimeout;
-		} else if(retryCount < 2) {
-			return 10 * 1000;
-		} else {
-			return 15 * 1000;
+	/* The time left until the deadline, in milliseconds, or Long.MAX_VALUE without one */
+	long getRemainingTime() {
+		final long d = deadline;
+		if(d == 0) {
+			return Long.MAX_VALUE;
 		}
+		return Math.max(0, (d - System.nanoTime()) / 1000000);
+	}
+
+	void setDeadline(long timeoutMillis) {
+		deadline = System.nanoTime() + timeoutMillis * 1000000;
+	}
+
+	/*
+	 * How long one attempt may wait for RELAY_CONNECTED: 10 seconds, 15 from
+	 * the third attempt (Tor's CircuitStreamTimeout schedule), but never
+	 * past the deadline of the whole request.
+	 */
+	public synchronized long getStreamTimeout() {
+		final long attempt;
+		if(specificTimeout > 0) {
+			attempt = specificTimeout;
+		} else if(retryCount < 2) {
+			attempt = 10 * 1000;
+		} else {
+			attempt = 15 * 1000;
+		}
+		return Math.max(1, Math.min(attempt, getRemainingTime()));
+	}
+
+	/* One more exit relay could not resolve the name; returns how many could not. */
+	synchronized int noteResolveFailure() {
+		return ++resolveFailures;
 	}
 
 	void setCompletedTimeout() {
@@ -111,6 +140,11 @@ public class StreamExitRequest implements ExitTarget {
 	
 	void setCompletedSuccessfully(Stream stream) {
 		synchronized (requestCompletionLock) {
+			if(abandoned) {
+				// The caller gave up (deadline) while the exit was connecting.
+				stream.close();
+				return;
+			}
 			this.stream = stream;
 			newStatus(CompletionStatus.SUCCESS);
 		}
@@ -159,6 +193,20 @@ public class StreamExitRequest implements ExitTarget {
 		}
 		retryCount += 1;
 		isReserved = false;
+	}
+
+	/*
+	 * The caller has given up on this request.  A stream that opens for it
+	 * later is closed at once instead of being left open on the circuit; any
+	 * other result is ignored.
+	 */
+	void abandon() {
+		synchronized (requestCompletionLock) {
+			abandoned = true;
+			if(completionStatus == CompletionStatus.SUCCESS && stream != null) {
+				stream.close();
+			}
+		}
 	}
 
 	boolean isCompleted() {

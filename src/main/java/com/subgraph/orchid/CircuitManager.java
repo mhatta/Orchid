@@ -151,6 +151,21 @@ public interface CircuitManager {
 		return openExitStreamTo(hostname, port);
 	}
 
+	/**
+	 * Open a stream as {@link #openExitStreamTo(String, int, String)} does,
+	 * giving up after <code>timeoutMillis</code> with a TimeoutException.
+	 * Without a timeout (0), a stream to an exit is given up after 2
+	 * minutes, as in Tor (SocksTimeout).  A name that 3 exit relays cannot
+	 * resolve fails at once with an OpenFailedException.
+	 *
+	 * The default implementation ignores the timeout.
+	 *
+	 * @since 3.1.1
+	 */
+	default Stream openExitStreamTo(String hostname, int port, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		return openExitStreamTo(hostname, port, isolationKey);
+	}
+
 	/** See {@link #openExitStreamTo(String, int, String)}. */
 	default Stream openExitStreamTo(IPv4Address address, int port, String isolationKey) throws InterruptedException, TimeoutException, OpenFailedException {
 		if(isolationKey != null) {

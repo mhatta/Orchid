@@ -7,12 +7,29 @@ import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 import com.subgraph.orchid.OpenFailedException;
+import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.StreamConnectFailedException;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.data.IPv4Address;
+import com.subgraph.orchid.logging.Logger;
 
 public class PendingExitStreams {
+	private static final Logger logger = Logger.getInstance(PendingExitStreams.class);
+
+	/*
+	 * How many exit relays may fail to resolve a name before the stream is
+	 * given up (Tor: MAX_RESOLVE_FAILURES).  Before 3.1.1 a name that does
+	 * not exist was tried on exit after exit, without end.
+	 */
+	static final int MAX_RESOLVE_FAILURES = 3;
+
+	/*
+	 * How long a stream may take to open when the caller gives no timeout,
+	 * as Tor's SocksTimeout (2 minutes).  Before 3.1.1 a request was retried
+	 * without end.
+	 */
+	static final long DEFAULT_OPEN_TIMEOUT = 2 * 60 * 1000;
 	
 	private final Set<StreamExitRequest> pendingRequests;
 	private final Object lock = new Object();
@@ -23,28 +40,34 @@ public class PendingExitStreams {
 		pendingRequests = new HashSet<StreamExitRequest>();
 	}
 	
-	Stream openExitStream(IPv4Address address, int port) throws InterruptedException, OpenFailedException {
+	Stream openExitStream(IPv4Address address, int port) throws InterruptedException, TimeoutException, OpenFailedException {
 		return openExitStream(address, port, null);
 	}
 
-	Stream openExitStream(String hostname, int port) throws InterruptedException, OpenFailedException {
+	Stream openExitStream(String hostname, int port) throws InterruptedException, TimeoutException, OpenFailedException {
 		return openExitStream(hostname, port, null);
 	}
 
-	Stream openExitStream(IPv4Address address, int port, String isolationKey) throws InterruptedException, OpenFailedException {
+	Stream openExitStream(IPv4Address address, int port, String isolationKey) throws InterruptedException, TimeoutException, OpenFailedException {
 		final StreamExitRequest request = new StreamExitRequest(lock, address, port, isolationKey);
-		return openExitStreamByRequest(request);
+		return openExitStreamByRequest(request, 0);
 	}
 	
-	Stream openExitStream(String hostname, int port, String isolationKey) throws InterruptedException, OpenFailedException {
+	Stream openExitStream(String hostname, int port, String isolationKey) throws InterruptedException, TimeoutException, OpenFailedException {
+		return openExitStream(hostname, port, isolationKey, 0);
+	}
+
+	/** @param timeoutMillis how long the stream may take to open; 0 for {@link #DEFAULT_OPEN_TIMEOUT} */
+	Stream openExitStream(String hostname, int port, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
 		final StreamExitRequest request =  new StreamExitRequest(lock, hostname, port, isolationKey);
-		return openExitStreamByRequest(request);
+		return openExitStreamByRequest(request, timeoutMillis);
 	}
 	
-	private Stream openExitStreamByRequest(StreamExitRequest request) throws InterruptedException, OpenFailedException {
+	private Stream openExitStreamByRequest(StreamExitRequest request, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
 		if(config.getCircuitStreamTimeout() != 0) {
 			request.setStreamTimeout(config.getCircuitStreamTimeout());
 		}
+		request.setDeadline(timeoutMillis > 0 ? timeoutMillis : DEFAULT_OPEN_TIMEOUT);
 		
 		synchronized(lock) {
 			pendingRequests.add(request);
@@ -56,17 +79,44 @@ public class PendingExitStreams {
 		}
 	}
 	
-	private Stream handleRequest(StreamExitRequest request) throws InterruptedException, OpenFailedException {
-		while(true) {
-			while(!request.isCompleted()) {
-				lock.wait();
+	/*
+	 * Wait for the request, and retry it (on another circuit) after a
+	 * timeout or a failure that another exit might not have, until the
+	 * deadline.  A name that the exit relays cannot resolve is given up
+	 * after MAX_RESOLVE_FAILURES of them.
+	 */
+	private Stream handleRequest(StreamExitRequest request) throws InterruptedException, TimeoutException, OpenFailedException {
+		boolean done = false;
+		try {
+			while(true) {
+				while(!request.isCompleted()) {
+					final long remaining = request.getRemainingTime();
+					if(remaining <= 0) {
+						logger.info("Giving up opening a stream to "+ request +": no exit connected in time");
+						throw new TimeoutException("No exit relay connected to the destination in time");
+					}
+					lock.wait(remaining);
+				}
+				try {
+					final Stream stream = request.getStream();
+					done = true;
+					return stream;
+				} catch (TimeoutException e) {
+					request.resetForRetry();
+				} catch (StreamConnectFailedException e) {
+					if(e.getReason() == RelayCell.REASON_RESOLVEFAILED
+							&& request.noteResolveFailure() >= MAX_RESOLVE_FAILURES) {
+						logger.info("Giving up opening a stream to "+ request +": "+ MAX_RESOLVE_FAILURES
+								+" exit relays could not resolve the name");
+						throw new OpenFailedException("The host name could not be resolved ("
+								+ MAX_RESOLVE_FAILURES +" exit relays tried)");
+					}
+					request.resetForRetry();
+				}
 			}
-			try {
-				return request.getStream();
-			} catch (TimeoutException e) {
-				request.resetForRetry();
-			} catch (StreamConnectFailedException e) {
-				request.resetForRetry();
+		} finally {
+			if(!done) {
+				request.abandon();
 			}
 		}
 	}
