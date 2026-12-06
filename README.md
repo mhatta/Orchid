@@ -191,7 +191,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:3.1.0'
+    implementation 'org.mhatta:orchid:3.1.1'
 }
 ```
 
@@ -199,7 +199,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>3.1.0</version>
+  <version>3.1.1</version>
 </dependency>
 ```
 
@@ -227,6 +227,14 @@ List<String> problems = TorConfigProperties.apply(client.getConfig(), properties
 transport and arguments included (see [Bridges](#bridges)).  The sockets of
 the socket factory honour `setSoTimeout()`, and so do streams
 (`Stream#setReadTimeout()`).
+
+Since 3.1.1 the timeout of `Socket#connect(SocketAddress, int)` bounds the
+whole opening of a stream, retries on other circuits included, and so does
+`TorClient#openExitStreamTo(host, port, isolationKey, timeoutMillis)`.
+Without one, a stream is given up after 2 minutes, as Tor's `SocksTimeout`.
+A name that 3 exit relays cannot resolve fails at once, as in Tor, rather
+than being retried for as long as the application waits.  Streams to onion
+services do not take the timeout yet.
 
 ### Bridges
 
@@ -269,6 +277,12 @@ config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B
   answers at the bridge's address, which a censor on the path can
   impersonate.  `TorClient#getBridgesWithoutFingerprint()` (since 3.0.0)
   counts such lines, for applications that do not show Orchid's log.
+* **Why the bridges cannot be reached**: `TorClient#getBridgeConnectionFailures()`
+  (since 3.1.1) counts the failed connections since the last one that
+  succeeded, by reason (`BridgeConnectionFailure`: the name lookup of the
+  transport, the connection, the transport, a timeout, the link
+  handshake), without addresses, so that an application can tell the user
+  what to try.
 
 ### Traffic counters
 
@@ -456,7 +470,10 @@ database was found (`{??}` is allowed).  Tor makes the database from the [IPFire
 Like Tor, Orchid downloads the consensus and the relay descriptors from
 directory caches (relays with the `V2Dir` flag) over the ORPort.  Until it has
 a consensus it uses the fallback directories that Tor ships, and only rarely a
-directory authority.  The fallback list is compiled into
+directory authority.  With directory authorities of one's own
+(`ApplicationProperties.setTrustedDirectoryAuthorities()`, for a test
+network such as chutney's), the fallback directories, which belong to the
+public network, are not used (since 3.1.1).  The fallback list is compiled into
 `FallbackDirectoryList.java`; refresh it from a current Tor release from time
 to time:
 
