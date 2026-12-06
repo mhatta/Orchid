@@ -2,12 +2,14 @@ package com.subgraph.orchid.directory.consensus;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.ConsensusDocument;
@@ -22,6 +24,7 @@ import com.subgraph.orchid.crypto.TorSignature.DigestAlgorithm;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.directory.TrustedAuthorities;
+import com.subgraph.orchid.directory.downloader.ConsensusDiff;
 import com.subgraph.orchid.logging.Logger;
 
 public class ConsensusDocumentImpl implements ConsensusDocument {
@@ -75,7 +78,16 @@ public class ConsensusDocumentImpl implements ConsensusDocument {
     private byte[] sharedRandomCurrentValue;
     private int signatureCount;
     private boolean isFirstCallToVerifySignatures = true;
-    private String rawDocumentData;
+    /*
+     * The text of the consensus, some 3 MB, is needed for a diff when the
+     * next consensus is fetched (and to store it).  Once it is in the cache
+     * file it is dropped (see releaseRawDocumentData()), and read back from
+     * the file when it is needed again.  The digest of its signed part tells
+     * whether what was read back is the same consensus.
+     */
+    private String rawDocumentData; // guarded by this
+    private Supplier<String> rawDocumentReloader; // guarded by this
+    private byte[] rawDocumentDigest; // guarded by this
 
     void setConsensusFlavor(ConsensusFlavor flavor) { this.flavor = flavor; }
     void setConsensusMethod(int method) { consensusMethod = method; }
@@ -126,7 +138,44 @@ public class ConsensusDocumentImpl implements ConsensusDocument {
 
     void setSigningHash(HexDigest hash) { signingHash = hash; }
     void setSigningHash256(HexDigest hash) { signingHash256 = hash; }
-    void setRawDocumentData(String rawData) { rawDocumentData = rawData; }
+    synchronized void setRawDocumentData(String rawData) {
+        rawDocumentData = rawData;
+        rawDocumentReloader = null;
+        rawDocumentDigest = null;
+    }
+
+    /**
+     * Drop the text of this consensus from memory, if <code>reloader</code>
+     * gives it back now (from the cache file it has been written to).
+     * Later {@link #getRawDocumentData()} reads it again with
+     * <code>reloader</code>, and returns null if the text read is not this
+     * consensus any more.
+     *
+     * @return Whether the text was dropped.
+     * @since 3.1.1
+     */
+    public synchronized boolean releaseRawDocumentData(Supplier<String> reloader) {
+        if(rawDocumentData == null) {
+            return rawDocumentReloader != null;
+        }
+        final byte[] digest = ConsensusDiff.signedDigest(rawDocumentData);
+        if(digest == null || !Arrays.equals(digest, digestOf(reloader.get()))) {
+            return false;
+        }
+        rawDocumentDigest = digest;
+        rawDocumentReloader = reloader;
+        rawDocumentData = null;
+        return true;
+    }
+
+    private static byte[] digestOf(String text) {
+        return (text == null) ? null : ConsensusDiff.signedDigest(text);
+    }
+
+    /* For tests */
+    synchronized boolean holdsRawDocumentData() {
+        return rawDocumentData != null;
+    }
 
     ConsensusDocumentImpl() {
         clientVersions = new HashSet<String>();
@@ -210,16 +259,21 @@ public class ConsensusDocumentImpl implements ConsensusDocument {
     }
 
     @Override
-    public String getRawDocumentData() {
-        return rawDocumentData;
+    public synchronized String getRawDocumentData() {
+        if(rawDocumentData != null || rawDocumentReloader == null) {
+            return rawDocumentData;
+        }
+        final String text = rawDocumentReloader.get();
+        return Arrays.equals(rawDocumentDigest, digestOf(text)) ? text : null;
     }
 
     @Override
     public ByteBuffer getRawDocumentBytes() {
-        if(getRawDocumentData() == null) {
+        final String text = getRawDocumentData();
+        if(text == null) {
             return ByteBuffer.allocate(0);
         } else {
-            return ByteBuffer.wrap(getRawDocumentData().getBytes(Tor.getDefaultCharset()));
+            return ByteBuffer.wrap(text.getBytes(Tor.getDefaultCharset()));
         }
     }
 

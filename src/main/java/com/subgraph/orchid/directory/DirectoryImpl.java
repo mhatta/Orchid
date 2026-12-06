@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import com.subgraph.orchid.ApplicationProperties;
 import com.subgraph.orchid.ConsensusDocument;
@@ -25,6 +26,7 @@ import com.subgraph.orchid.Router;
 import com.subgraph.orchid.RouterDescriptor;
 import com.subgraph.orchid.RouterMicrodescriptor;
 import com.subgraph.orchid.RouterStatus;
+import com.subgraph.orchid.Tor;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorConfig.AutoBoolValue;
 import com.subgraph.orchid.TorException;
@@ -33,6 +35,7 @@ import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.data.RandomSet;
+import com.subgraph.orchid.directory.consensus.ConsensusDocumentImpl;
 import com.subgraph.orchid.directory.parsing.DocumentParser;
 import com.subgraph.orchid.directory.parsing.DocumentParserFactory;
 import com.subgraph.orchid.directory.parsing.DocumentParsingResult;
@@ -449,6 +452,7 @@ public class DirectoryImpl implements Directory {
         if(!fromCache) {
             storeCurrentConsensus();
         }
+        releaseConsensusText(consensus);
         consensusChangedManager.fireEvent(new Event() {});
     }
 
@@ -476,6 +480,33 @@ public class DirectoryImpl implements Directory {
         } else if(!recommended.isEmpty()) {
             logger.info("The Tor network recommends protocols that this version of Orchid does not support: "
                     + recommended.toProtocolString());
+        }
+    }
+
+    /*
+     * The text of the consensus stays in the cache file rather than in
+     * memory (some 3 MB), and is read from there for the next diff.  If the
+     * file does not hold it (no data directory, a failed write), it is kept.
+     */
+    private void releaseConsensusText(ConsensusDocument consensus) {
+        if(!(consensus instanceof ConsensusDocumentImpl)) {
+            return;
+        }
+        final CacheFile file = (consensus.getFlavor() == ConsensusFlavor.MICRODESC)
+                ? CacheFile.CONSENSUS_MICRODESC : CacheFile.CONSENSUS;
+        final boolean released = ((ConsensusDocumentImpl) consensus).releaseRawDocumentData(new Supplier<String>() {
+            public String get() {
+                final ByteBuffer buffer = store.loadCacheFile(file);
+                if(buffer == null || !buffer.hasRemaining()) {
+                    return null;
+                }
+                final byte[] bytes = new byte[buffer.remaining()];
+                buffer.duplicate().get(bytes);
+                return new String(bytes, Tor.getDefaultCharset());
+            }
+        });
+        if(!released) {
+            logger.debug("Keeping the text of the consensus in memory: the cache file does not hold it");
         }
     }
 

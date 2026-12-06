@@ -121,7 +121,8 @@ public class DirectoryDownloaderImpl implements DirectoryDownloader {
      */
     @Override
     public ConsensusDocument downloadCurrentConsensus(boolean useMicrodescriptors, ConsensusDocument base) throws DirectoryRequestFailedException {
-        if(base == null || base.getRawDocumentData() == null) {
+        /* The text of base is read (from the cache file) once, by ConsensusFetcher; without it, no diff is asked for. */
+        if(base == null) {
             return downloadCurrentConsensus(useMicrodescriptors);
         }
         try {
