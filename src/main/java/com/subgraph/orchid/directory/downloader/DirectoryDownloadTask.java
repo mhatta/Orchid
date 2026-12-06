@@ -55,6 +55,13 @@ public class DirectoryDownloadTask implements Runnable {
      */
     private final Object sleepLock = new Object();
     private boolean isDormant;
+    /*
+     * A download finished: check again at once rather than after five
+     * seconds.  At the first start the certificates, the consensus and the
+     * descriptors come one after the other, and each used to wait out the
+     * rest of the five seconds before the next was asked for.
+     */
+    private boolean checkRequested;
 
     void setDormant(boolean dormant) {
             synchronized(sleepLock) {
@@ -69,16 +76,25 @@ public class DirectoryDownloadTask implements Runnable {
             }
     }
 
-    /* Wait five seconds, or while dormant until woken up. */
+    /* Wait five seconds or until a download finishes, or while dormant until woken up. */
     void waitForNextCheck() throws InterruptedException {
             synchronized(sleepLock) {
                     if(isDormant) {
                             while(isDormant && !isStopped) {
                                     sleepLock.wait();
                             }
-                    } else {
+                    } else if(!checkRequested) {
                             sleepLock.wait(5000);
                     }
+                    checkRequested = false;
+            }
+    }
+
+    /* See checkRequested.  While dormant it changes nothing. */
+    void requestCheck() {
+            synchronized(sleepLock) {
+                    checkRequested = true;
+                    sleepLock.notifyAll();
             }
     }
 
@@ -226,6 +242,7 @@ public class DirectoryDownloadTask implements Runnable {
                 logger.warn("Failed to download current consensus document: "+ e.getMessage());
             } finally {
                 isDownloadingConsensus = false;
+                requestCheck();
             }
         }
     }
@@ -250,6 +267,7 @@ public class DirectoryDownloadTask implements Runnable {
                 logger.warn("Failed to download router descriptors: "+ e.getMessage());
             } finally {
                 outstandingDescriptorTasks.decrementAndGet();
+                requestCheck();
             }
         }
     }
@@ -265,6 +283,7 @@ public class DirectoryDownloadTask implements Runnable {
                 logger.warn("Failed to download key certificates: "+ e.getMessage(), e);
             } finally {
                 isDownloadingCertificates = false;
+                requestCheck();
             }
         }
     }
