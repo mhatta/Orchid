@@ -287,40 +287,9 @@ public final class WebTunnelTransport implements Transport {
                 + ((last != null && last.getMessage() != null) ? " ("+ last.getClass().getSimpleName() +")" : ""));
     }
 
-    /*
-     * The lookup runs in a thread of its own, so that it cannot take longer
-     * than the connection may: the system's resolver may wait for its own
-     * timeouts, many seconds on a network that drops DNS queries.  A lookup
-     * that runs out of time is left to finish on its own.  No name in the
-     * messages: it is the bridge's.
-     */
-    static InetAddress[] resolve(final HostResolver resolver, final String host, long deadline) throws IOException {
-        final java.util.concurrent.FutureTask<InetAddress[]> lookup = new java.util.concurrent.FutureTask<InetAddress[]>(
-                new java.util.concurrent.Callable<InetAddress[]>() {
-                    public InetAddress[] call() throws IOException {
-                        return resolver.resolve(host);
-                    }
-                });
-        final Thread t = new Thread(lookup, "WebTunnel name lookup");
-        t.setDaemon(true);
-        t.start();
-        try {
-            final InetAddress[] addresses = lookup.get(remaining(deadline), java.util.concurrent.TimeUnit.MILLISECONDS);
-            if(addresses == null || addresses.length == 0) {
-                throw new IOException("WebTunnel: the server's name has no address");
-            }
-            return addresses;
-        } catch(java.util.concurrent.TimeoutException e) {
-            lookup.cancel(true);
-            throw new java.net.SocketTimeoutException("WebTunnel: the server's name could not be looked up in time");
-        } catch(java.util.concurrent.ExecutionException e) {
-            throw new IOException("WebTunnel: the server's name could not be looked up ("
-                    + e.getCause().getClass().getSimpleName() +")");
-        } catch(InterruptedException e) {
-            lookup.cancel(true);
-            Thread.currentThread().interrupt();
-            throw new java.io.InterruptedIOException("WebTunnel: interrupted while looking up the server's name");
-        }
+    /* See HostLookups: shared threads, no longer than the deadline. */
+    static InetAddress[] resolve(HostResolver resolver, String host, long deadline) throws IOException {
+        return HostLookups.resolve(resolver, host, deadline);
     }
 
     private SSLSocket startTls(Socket tcp, Target target, long deadline) throws IOException {
