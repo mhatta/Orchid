@@ -56,10 +56,13 @@ public class DirectoryDownloadTask implements Runnable {
     private final Object sleepLock = new Object();
     private boolean isDormant;
     /*
-     * A download finished: check again at once rather than after five
+     * A download succeeded: check again at once rather than after five
      * seconds.  At the first start the certificates, the consensus and the
      * descriptors come one after the other, and each used to wait out the
-     * rest of the five seconds before the next was asked for.
+     * rest of the five seconds before the next was asked for.  A download
+     * that failed does not ask: the next attempt waits the five seconds, or
+     * a directory that cannot be reached would be asked again at once, in a
+     * loop, thousands of times a second.
      */
     private boolean checkRequested;
 
@@ -234,24 +237,28 @@ public class DirectoryDownloadTask implements Runnable {
             return config.getUseMicrodescriptors() != AutoBoolValue.FALSE;
     }
 
-    private class DownloadConsensusTask implements Runnable {
+    class DownloadConsensusTask implements Runnable {
         public void run() {
+            boolean succeeded = false;
             try {
                 // A diff from the consensus we have, if the cache has one (DirCache=2)
                 final ConsensusDocument consensus = downloader.downloadCurrentConsensus(useMicrodescriptors(),
                         directory.getCurrentConsensusDocument());
                 setCurrentConsensus(consensus);
                 directory.addConsensusDocument(consensus, false);
+                succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 logger.warn("Failed to download current consensus document: "+ e.getMessage());
             } finally {
                 isDownloadingConsensus = false;
-                requestCheck();
+                if(succeeded) {
+                    requestCheck();
+                }
             }
         }
     }
 
-    private class DownloadRouterDescriptorsTask implements Runnable {
+    class DownloadRouterDescriptorsTask implements Runnable {
         private final Set<HexDigest> fingerprints;
         private final boolean useMicrodescriptors;
 
@@ -261,33 +268,41 @@ public class DirectoryDownloadTask implements Runnable {
         }
 
         public void run() {
+            boolean succeeded = false;
             try {
                 if(useMicrodescriptors) {
                     directory.addRouterMicrodescriptors(downloader.downloadRouterMicrodescriptors(fingerprints));
                 } else {
                     directory.addRouterDescriptors(downloader.downloadRouterDescriptors(fingerprints));
                 }
+                succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 logger.warn("Failed to download router descriptors: "+ e.getMessage());
             } finally {
                 outstandingDescriptorTasks.decrementAndGet();
-                requestCheck();
+                if(succeeded) {
+                    requestCheck();
+                }
             }
         }
     }
 
-    private class DownloadCertificatesTask implements Runnable {
+    class DownloadCertificatesTask implements Runnable {
         public void run() {
+            boolean succeeded = false;
             try {
                 for(KeyCertificate c: downloader.downloadKeyCertificates(directory.getRequiredCertificates())) {
                     directory.addCertificate(c);
                 }
                 directory.storeCertificates();
+                succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 logger.warn("Failed to download key certificates: "+ e.getMessage(), e);
             } finally {
                 isDownloadingCertificates = false;
-                requestCheck();
+                if(succeeded) {
+                    requestCheck();
+                }
             }
         }
     }
