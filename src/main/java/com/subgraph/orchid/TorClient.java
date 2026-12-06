@@ -328,6 +328,20 @@ public class TorClient {
         return Bridges.countUnusable(config);
     }
 
+    /**
+     * Failed connections to bridges, by reason, since the last connection
+     * to a bridge that succeeded (empty then, and without bridges).  Each
+     * attempt to reach a bridge, for its descriptor or for a circuit,
+     * counts once.  No addresses or names: an application can tell the user
+     * what blocks the bridges ("the bridge's name cannot be looked up: try
+     * another DNS server or other bridges") without publishing them.
+     *
+     * @since 3.1.1
+     */
+    public java.util.Map<BridgeConnectionFailure, Integer> getBridgeConnectionFailures() {
+        return connectionCache.getBridgeConnectionFailures();
+    }
+
     public TrafficInfo getTrafficInfo() {
         return trafficCounter.getTrafficInfo();
     }

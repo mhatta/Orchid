@@ -23,6 +23,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import javax.net.ssl.SSLSocket;
 
 import com.subgraph.orchid.transport.Transport;
+import com.subgraph.orchid.transport.TransportException;
+import com.subgraph.orchid.BridgeConnectionFailure;
 import com.subgraph.orchid.BridgeRouter;
 import com.subgraph.orchid.Cell;
 import com.subgraph.orchid.Circuit;
@@ -206,6 +208,38 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         }
     }
 
+    /*
+     * Why the last attempt to connect to a bridge failed, for
+     * TorClient#getBridgeConnectionFailures(); null if it did not fail, was
+     * interrupted, or the router is not a bridge.
+     */
+    private volatile BridgeConnectionFailure bridgeFailure;
+    /* The socket (or the transport's) is connected: what fails now is TLS or the link handshake */
+    private volatile boolean socketConnected;
+
+    BridgeConnectionFailure getBridgeFailure() {
+        return bridgeFailure;
+    }
+
+    private void noteFailure(Exception e) {
+        if(router instanceof BridgeRouter) {
+            bridgeFailure = classifyFailure(e, socketConnected, ((BridgeRouter) router).getTransportName() != null);
+        }
+    }
+
+    static BridgeConnectionFailure classifyFailure(Exception e, boolean socketConnected, boolean throughTransport) {
+        if(e instanceof SocketTimeoutException) {
+            return BridgeConnectionFailure.TIMEOUT;
+        }
+        if(socketConnected) {
+            return BridgeConnectionFailure.LINK;
+        }
+        if(e instanceof TransportException) {
+            return ((TransportException) e).getFailure();
+        }
+        return throughTransport ? BridgeConnectionFailure.TRANSPORT : BridgeConnectionFailure.CONNECT;
+    }
+
     void connect() throws ConnectionFailedException, ConnectionTimeoutException, ConnectionHandshakeException {
         connectLock.lock();
         try {
@@ -221,17 +255,25 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
                 doConnect();
                 connected = true;
             } catch (SocketTimeoutException e) {
+                noteFailure(e);
                 throw new ConnectionTimeoutException();
+            } catch (java.io.InterruptedIOException e) {
+                Thread.currentThread().interrupt();
+                throw new ConnectionFailedException("Connection interrupted");
             } catch (IOException e) {
+                noteFailure(e);
                 throw new ConnectionFailedException(e.getClass().getName() + " : "+ SafeLogging.addresses(e.getMessage()));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new ConnectionHandshakeException("Handshake interrupted");
             } catch (ConnectionHandshakeException e) {
+                noteFailure(e);
                 throw e;
             } catch (ConnectionIOException e) {
+                noteFailure(e);
                 throw new ConnectionFailedException(SafeLogging.addresses(e.getMessage()));
             } catch (RuntimeException e) {
+                noteFailure(e);
                 throw new ConnectionHandshakeException("Handshake failed: "+ e);
             } finally {
                 if(!connected) {
@@ -246,7 +288,10 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
 
     private void doConnect() throws IOException, InterruptedException, ConnectionIOException {
         handshakeDeadline = System.currentTimeMillis() + handshakeTimeout;
+        bridgeFailure = null;
+        socketConnected = false;
         connectSocket();
+        socketConnected = true;
         /*
          * The TLS handshake is completed here, under a read timeout, rather
          * than on the first write of a cell, which could block for ever.
@@ -369,7 +414,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
     private void connectThroughTransport(String transportName) throws IOException {
         final Transport transport = config.getTransport(transportName);
         if(transport == null) {
-            throw new IOException("the pluggable transport \""+ transportName +"\" of this bridge is not registered");
+            throw new TransportException(BridgeConnectionFailure.TRANSPORT, "the pluggable transport \""+ transportName +"\" of this bridge is not registered");
         }
         if(layeredSocketFactory == null) {
             throw new IOException("no TLS socket factory for pluggable transports");
@@ -380,7 +425,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
                 : (InetSocketAddress) routerToSocketAddress(router);
         final Socket raw = transport.connect(address, ((BridgeRouter) router).getTransportArguments(), DEFAULT_CONNECT_TIMEOUT);
         if(raw == null || !raw.isConnected()) {
-            throw new IOException("the pluggable transport \""+ transportName +"\" did not connect");
+            throw new TransportException(BridgeConnectionFailure.TRANSPORT, "the pluggable transport \""+ transportName +"\" did not connect");
         }
         final SSLSocket unused = socket;
         socket = layeredSocketFactory.createLayeredSocket(raw, address.getAddress().getHostAddress(), address.getPort());

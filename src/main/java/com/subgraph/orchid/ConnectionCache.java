@@ -32,6 +32,18 @@ public interface ConnectionCache {
 	boolean isClosed();
 
 	/**
+	 * Failed connections to bridges, by reason, since the last connection
+	 * to a bridge that succeeded.  See
+	 * {@link TorClient#getBridgeConnectionFailures()}.  The default
+	 * implementation counts nothing.
+	 *
+	 * @since 3.1.1
+	 */
+	default java.util.Map<BridgeConnectionFailure, Integer> getBridgeConnectionFailures() {
+		return java.util.Collections.emptyMap();
+	}
+
+	/**
 	 * Orchid became dormant, or woke up: ask the relays on every
 	 * connection, and on those opened from now on, to stop padding while it
 	 * is dormant, and to pad again (if {@link TorConfig#getConnectionPadding()}

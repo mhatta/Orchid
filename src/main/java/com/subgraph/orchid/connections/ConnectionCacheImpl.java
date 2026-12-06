@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLSocket;
 
+import com.subgraph.orchid.BridgeConnectionFailure;
+import com.subgraph.orchid.BridgeRouter;
 import com.subgraph.orchid.Connection;
 import com.subgraph.orchid.ConnectionCache;
 import com.subgraph.orchid.ConnectionFailedException;
@@ -54,13 +56,31 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 if(isClosed) {
                     conn.closeSocket();
                 }
-                conn.connect();
+                try {
+                    conn.connect();
+                } catch (Exception e) {
+                    final BridgeConnectionFailure failure = conn.getBridgeFailure();
+                    if(failure != null) {
+                        bridgeFailures.failed(failure);
+                    }
+                    throw e;
+                }
+                if(router instanceof BridgeRouter) {
+                    bridgeFailures.succeeded();
+                }
                 conn.setPaddingWanted(isPaddingWanted());
                 return conn;
             } finally {
                 pendingConnections.remove(conn);
             }
         }
+    }
+
+    private final BridgeFailureCounter bridgeFailures = new BridgeFailureCounter();
+
+    @Override
+    public Map<BridgeConnectionFailure, Integer> getBridgeConnectionFailures() {
+        return bridgeFailures.snapshot();
     }
 
     private class CloseIdleConnectionCheckTask implements Runnable {

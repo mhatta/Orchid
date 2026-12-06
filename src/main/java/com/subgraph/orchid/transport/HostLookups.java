@@ -15,6 +15,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.subgraph.orchid.BridgeConnectionFailure;
+
 /*
  * Name lookups for pluggable transports, on a few shared threads.
  *
@@ -63,13 +65,13 @@ final class HostLookups {
             }
             final InetAddress[] addresses = lookup.get(left, TimeUnit.MILLISECONDS);
             if(addresses == null || addresses.length == 0) {
-                throw new IOException("WebTunnel: the server's name has no address");
+                throw new TransportException(BridgeConnectionFailure.NAME_LOOKUP, "WebTunnel: the server's name has no address");
             }
             return addresses;
         } catch(TimeoutException e) {
             throw new SocketTimeoutException("WebTunnel: the server's name could not be looked up in time");
         } catch(ExecutionException e) {
-            throw new IOException("WebTunnel: the server's name could not be looked up ("
+            throw new TransportException(BridgeConnectionFailure.NAME_LOOKUP, "WebTunnel: the server's name could not be looked up ("
                     + e.getCause().getClass().getSimpleName() +")");
         } catch(InterruptedException e) {
             Thread.currentThread().interrupt();

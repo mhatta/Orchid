@@ -26,6 +26,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
+import com.subgraph.orchid.BridgeConnectionFailure;
 import com.subgraph.orchid.sockets.sslengine.HostnameChecker;
 
 /**
@@ -129,8 +130,29 @@ public final class WebTunnelTransport implements Transport {
         }
     }
 
+    /*
+     * Failures say what failed (TransportException) and are counted by it:
+     * the name lookup, the TCP connection, or the rest (TLS, the upgrade, a
+     * bad line).  Timeouts stay SocketTimeoutExceptions.  The messages are
+     * this class's own, and never the TLS library's, which can name the
+     * server.
+     */
     @Override
     public Socket connect(InetSocketAddress bridge, Map<String, String> arguments, int timeoutMillis) throws IOException {
+        try {
+            return connectToServer(arguments, timeoutMillis);
+        } catch(TransportException e) {
+            throw e;
+        } catch(java.io.InterruptedIOException e) {
+            throw e;
+        } catch(IOException e) {
+            final String m = e.getMessage();
+            throw new TransportException(BridgeConnectionFailure.TRANSPORT, (m != null && m.startsWith("WebTunnel"))
+                    ? m : "WebTunnel: TLS with the server failed ("+ e.getClass().getSimpleName() +")");
+        }
+    }
+
+    private Socket connectToServer(Map<String, String> arguments, int timeoutMillis) throws IOException {
         final Target target = Target.parse(arguments);
         final long deadline = System.currentTimeMillis() + Math.max(timeoutMillis, 1);
         final Socket tcp = connectTcp(target, deadline);
@@ -272,6 +294,7 @@ public final class WebTunnelTransport implements Transport {
         for(InetAddress a: addresses) {
             final int left = (int) Math.min(Integer.MAX_VALUE, deadline - System.currentTimeMillis());
             if(left <= 0) {
+                last = new java.net.SocketTimeoutException();
                 break;
             }
             final Socket s = new Socket();
@@ -283,7 +306,10 @@ public final class WebTunnelTransport implements Transport {
                 last = e;
             }
         }
-        throw new IOException("WebTunnel: could not connect to the server"
+        if(last instanceof java.net.SocketTimeoutException) {
+            throw new java.net.SocketTimeoutException("WebTunnel: timed out connecting to the server");
+        }
+        throw new TransportException(BridgeConnectionFailure.CONNECT, "WebTunnel: could not connect to the server"
                 + ((last != null && last.getMessage() != null) ? " ("+ last.getClass().getSimpleName() +")" : ""));
     }
 
