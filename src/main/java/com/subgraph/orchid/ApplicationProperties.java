@@ -23,7 +23,7 @@ public class ApplicationProperties {
     private static SysLog LOGGING_THRESHOLD = initialLoggingThreshold();
     private static boolean USE_COMPRESSION = false;
     private static boolean ENFORCE_SSL_CERTIFICATES = true;
-    private static String[] TRUSTED_DIRECTORY_AUTHORITIES = {
+    private static final String[] DEFAULT_TRUSTED_DIRECTORY_AUTHORITIES = {
 
 	// Kept in sync with src/app/config/auth_dirs.inc of the Tor source.
 	// Last updated 2026-11: moria1 (new keys and ports, 2023), tor26 (new keys
@@ -42,6 +42,7 @@ public class ApplicationProperties {
 	"authority faravahar orport=443 v3ident=70849B868D606BAECFB6128C5E3D782029AA394F 216.218.219.41:80 E3E4 2D35 F801 C9D5 AB23 584E 0025 D56F E2B3 3396"
 
     };
+    private static String[] TRUSTED_DIRECTORY_AUTHORITIES = DEFAULT_TRUSTED_DIRECTORY_AUTHORITIES;
     
     /*
      * Certificates trusted by TorRequest in addition to the platform's trust
@@ -133,8 +134,24 @@ public class ApplicationProperties {
         return TRUSTED_DIRECTORY_AUTHORITIES;
     }
     
+    /**
+     * Replaces the directory authorities, for a private Tor network (such as
+     * one of chutney).  Call it before the first TorClient is created.
+     * With authorities other than the built-in ones, the built-in fallback
+     * directories are not used either (since 3.1.1), as in Tor when
+     * DirAuthority is set: they belong to the public network.
+     */
     public static void setTrustedDirectoryAuthorities(String[] trustedDirectoryAuthorities){
         TRUSTED_DIRECTORY_AUTHORITIES = trustedDirectoryAuthorities;
+    }
+
+    /**
+     * Whether the directory authorities are the built-in ones of the public
+     * Tor network, so that the built-in fallback directories may be used.
+     * @since 3.1.1
+     */
+    public static boolean usesDefaultDirectoryAuthorities() {
+        return java.util.Arrays.equals(TRUSTED_DIRECTORY_AUTHORITIES, DEFAULT_TRUSTED_DIRECTORY_AUTHORITIES);
     }
     
     public static ExportedCertificate[] getAdditionalSslCertificates(){

@@ -1,14 +1,18 @@
 package com.subgraph.orchid.directory;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNull;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.PrintStream;
+import java.util.List;
 
 import org.junit.Test;
 
+import com.subgraph.orchid.Router;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.config.TorConfigImpl;
 
@@ -46,5 +50,14 @@ public class DirectoryImplTest {
 		assertNull(directory.getCurrentConsensusDocument());
 		assertFalse(directory.hasPendingConsensus());
 		assertFalse("unexpected warning: "+ out, out.toString().contains("WARN"));
+	}
+
+	/* The built-in fallback directories, only with the built-in authorities (chutney: none). */
+	@Test
+	public void testFallbacksOnlyWithTheDefaultAuthorities() {
+		final List<Router> builtIn = FallbackDirectories.getInstance().getFallbackDirectories();
+		assertFalse(builtIn.isEmpty());
+		assertEquals(builtIn, DirectoryImpl.bootstrapFallbacks(true, builtIn));
+		assertTrue(DirectoryImpl.bootstrapFallbacks(false, builtIn).isEmpty());
 	}
 }

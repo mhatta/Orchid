@@ -3,6 +3,7 @@ package com.subgraph.orchid.directory;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.subgraph.orchid.ApplicationProperties;
 import com.subgraph.orchid.ConsensusDocument;
 import com.subgraph.orchid.ConsensusDocument.ConsensusFlavor;
 import com.subgraph.orchid.ConsensusDocument.RequiredCertificate;
@@ -270,7 +272,8 @@ public class DirectoryImpl implements Directory {
 
     @Override
     public Router getRandomBootstrapDirectory() {
-        final List<Router> fallbacks = FallbackDirectories.getInstance().getFallbackDirectories();
+        final List<Router> fallbacks = bootstrapFallbacks(ApplicationProperties.usesDefaultDirectoryAuthorities(),
+                FallbackDirectories.getInstance().getFallbackDirectories());
         final List<DirectoryServer> authorities = getV3Authorities();
         final int fallbackTotal = fallbacks.size() * FALLBACK_DIRECTORY_WEIGHT;
         final int total = fallbackTotal + authorities.size() * AUTHORITY_DIRECTORY_WEIGHT;
@@ -280,6 +283,17 @@ public class DirectoryImpl implements Directory {
         } else {
             return authorities.get((r - fallbackTotal) / AUTHORITY_DIRECTORY_WEIGHT);
         }
+    }
+
+    /*
+     * The built-in fallback directories are caches of the public Tor
+     * network.  With directory authorities of one's own (a private network,
+     * such as chutney's), Tor does not use them (DirAuthority), and neither
+     * does Orchid: they would serve a consensus that the authorities did not
+     * sign, and on a network without Internet access they cannot be reached.
+     */
+    static List<Router> bootstrapFallbacks(boolean defaultAuthorities, List<Router> builtIn) {
+        return defaultAuthorities ? builtIn : Collections.<Router>emptyList();
     }
 
     @Override
