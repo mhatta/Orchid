@@ -67,6 +67,16 @@ public final class CounterGaloisOnion {
 	private final Cipher ctr;
 	private Polyval ku;
 	private Polyval b;
+	private SecretKeySpec k;
+
+	/*
+	 * Scratch space for one cell (3.1.1: fewer allocations per cell).  A
+	 * direction handles one cell at a time, as lastTag already requires.
+	 */
+	private final byte[] block = new byte[16];
+	private final byte[] tweak = new byte[16];
+	private final byte[] iv = new byte[16];
+	private final byte[] tag = new byte[TAG_LEN];
 
 	/** One direction of a hop, from K | N (80 bytes) at <code>offset</code>. */
 	public CounterGaloisOnion(byte[] seed, int offset) {
@@ -109,31 +119,30 @@ public final class CounterGaloisOnion {
 		}
 		ku = new Polyval(keys, 16);
 		b = new Polyval(keys, 48);
+		k = new SecretKeySpec(keys, 32, 16, "AES");
 	}
 
-	/* UH(KU, T' | AD | X_R): 510 bytes, the last block padded with zeros */
-	private byte[] tweakHash(byte[] tweakTag, int ad, byte[] cell, int offset) {
-		final Polyval h = ku.copy();
+	/* UH(KU, T' | AD | X_R) into tweak: 510 bytes, the last block padded with zeros */
+	private void tweakHash(byte[] tweakTag, int ad, byte[] cell, int offset) {
+		final Polyval h = ku.reset();
 		h.update(tweakTag, 0, TAG_LEN);
-		final byte[] block = new byte[16];
 		block[0] = (byte) ad;
 		System.arraycopy(cell, offset + TAG_LEN, block, 1, 15);
 		h.update(block, 0, 16);
 		h.update(cell, offset + TAG_LEN + 15, PAYLOAD_LEN - 15);
-		return h.digest();
+		h.digest(tweak, 0);
 	}
 
 	/* ENC_ET or DEC_ET of the tag in place, with the tweak T' | AD | X_R */
 	void et(boolean encrypt, byte[] tweakTag, int ad, byte[] cell, int offset) {
-		final byte[] t = tweakHash(tweakTag, ad, cell, offset);
-		final byte[] m = new byte[16];
+		tweakHash(tweakTag, ad, cell, offset);
 		for(int i = 0; i < 16; i++) {
-			m[i] = (byte) (cell[offset + i] ^ t[i]);
+			block[i] = (byte) (cell[offset + i] ^ tweak[i]);
 		}
 		try {
-			final byte[] c = (encrypt ? etEncrypt : etDecrypt).doFinal(m);
+			(encrypt ? etEncrypt : etDecrypt).doFinal(block, 0, 16, block, 0);
 			for(int i = 0; i < 16; i++) {
-				cell[offset + i] = (byte) (c[i] ^ t[i]);
+				cell[offset + i] = (byte) (block[i] ^ tweak[i]);
 			}
 		} catch (GeneralSecurityException e) {
 			throw new TorException(e);
@@ -142,21 +151,19 @@ public final class CounterGaloisOnion {
 
 	/* The PRF's stream for the tweak at tweakOffset: XORed into out, or returned when out is null */
 	byte[] prf(byte[] tweak, int tweakOffset, boolean t, byte[] out, int outOffset, int length) {
-		final byte[] iv = b.copy().update(tweak, tweakOffset, 16).digest();
+		b.reset().update(tweak, tweakOffset, 16).digest(iv, 0);
 		iv[15] &= (byte) 0xC0;
 		if(t) {
 			// The low six bits are clear, so adding 31 is setting them
 			iv[15] |= PRF_N1_OFFSET_BLOCKS;
 		}
 		try {
-			ctr.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(keys, 32, 16, "AES"), new IvParameterSpec(iv));
+			ctr.init(Cipher.ENCRYPT_MODE, k, new IvParameterSpec(iv));
 			if(out == null) {
 				return ctr.doFinal(new byte[length]);
 			}
-			final byte[] stream = ctr.doFinal(new byte[length]);
-			for(int i = 0; i < length; i++) {
-				out[outOffset + i] ^= stream[i];
-			}
+			// Counter mode XORs its stream into the bytes, here in place
+			ctr.doFinal(out, outOffset, length, out, outOffset);
 			return null;
 		} catch (GeneralSecurityException e) {
 			throw new TorException(e);
@@ -202,9 +209,9 @@ public final class CounterGaloisOnion {
 
 	/** The layer of a hop the cell passes through on its way out. */
 	public void encryptOutbound(int ad, byte[] cell, int offset) {
-		final byte[] newTag = Arrays.copyOfRange(cell, offset, offset + TAG_LEN);
+		System.arraycopy(cell, offset, tag, 0, TAG_LEN);
 		uivDecrypt(lastTag, ad, cell, offset);
-		System.arraycopy(newTag, 0, lastTag, 0, TAG_LEN);
+		System.arraycopy(tag, 0, lastTag, 0, TAG_LEN);
 	}
 
 	/**
@@ -214,14 +221,24 @@ public final class CounterGaloisOnion {
 	 *         decrypts to the nonce); null if it comes from further on.
 	 */
 	public byte[] decryptInbound(int ad, byte[] cell, int offset) {
-		final byte[] received = Arrays.copyOfRange(cell, offset, offset + TAG_LEN);
+		System.arraycopy(cell, offset, tag, 0, TAG_LEN);
 		uivDecrypt(lastTag, ad, cell, offset);
-		System.arraycopy(received, 0, lastTag, 0, TAG_LEN);
-		if(!Utils.constantTimeArrayEquals(Arrays.copyOfRange(cell, offset, offset + TAG_LEN), nonce)) {
+		System.arraycopy(tag, 0, lastTag, 0, TAG_LEN);
+		if(!startsWithNonce(cell, offset)) {
 			return null;
 		}
+		final byte[] received = tag.clone();
 		update(received);
 		return received;
+	}
+
+	/* Whether the 16 bytes at offset are the nonce, in constant time */
+	private boolean startsWithNonce(byte[] cell, int offset) {
+		int d = 0;
+		for(int i = 0; i < TAG_LEN; i++) {
+			d |= cell[offset + i] ^ nonce[i];
+		}
+		return d == 0;
 	}
 
 	/* Relay side, for the tests */
@@ -258,5 +275,9 @@ public final class CounterGaloisOnion {
 		Arrays.fill(keys, (byte) 0);
 		Arrays.fill(nonce, (byte) 0);
 		Arrays.fill(lastTag, (byte) 0);
+		Arrays.fill(block, (byte) 0);
+		Arrays.fill(tweak, (byte) 0);
+		Arrays.fill(iv, (byte) 0);
+		Arrays.fill(tag, (byte) 0);
 	}
 }
