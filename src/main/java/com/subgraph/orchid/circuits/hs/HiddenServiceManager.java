@@ -251,7 +251,7 @@ public class HiddenServiceManager {
             throw new OpenFailedException("No consensus document available; cannot locate hidden service directories");
         }
         /* The time period (and hence the blinded key) follows the consensus valid-after time. */
-        final HSV3TimePeriod tp = HSV3TimePeriod.fromConsensus(consensus);
+        final HSV3TimePeriod tp = HSV3TimePeriod.fromConsensus(consensus, config.getTestingTorNetwork());
         hs.updateTimePeriod(tp);
 
         if(hs.hasCurrentDescriptor()) {

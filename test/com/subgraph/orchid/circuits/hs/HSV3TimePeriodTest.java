@@ -34,4 +34,18 @@ public class HSV3TimePeriodTest {
 		/* 2024-01-10 11:59:59 UTC */
 		assertFalse(new HSV3TimePeriod(1704887999L, 1440, 3600).isBetweenTpAndSrv());
 	}
+
+	/* 3.2.0: in a test network (TestingTorNetwork) a period is 24 voting intervals, as in Tor. */
+	@Test
+	public void testTestNetworkPeriods() {
+		final com.subgraph.orchid.ConsensusDocument consensus = org.easymock.EasyMock.createNiceMock(com.subgraph.orchid.ConsensusDocument.class);
+		org.easymock.EasyMock.expect(consensus.getValidAfterTime()).andStubReturn(new com.subgraph.orchid.data.Timestamp(new java.util.Date(1704891600000L)));
+		org.easymock.EasyMock.expect(consensus.getFreshUntilTime()).andStubReturn(new com.subgraph.orchid.data.Timestamp(new java.util.Date(1704891620000L)));
+		org.easymock.EasyMock.expect(consensus.getHSDirIntervalParameter()).andStubReturn(1440);
+		org.easymock.EasyMock.replay(consensus);
+		assertEquals(8, HSV3TimePeriod.fromConsensus(consensus, true).getPeriodLengthMinutes());
+		assertEquals(1440, HSV3TimePeriod.fromConsensus(consensus, false).getPeriodLengthMinutes());
+		/* (minutes since the epoch - 4) / 8 */
+		assertEquals((1704891600L / 60 - 4) / 8, HSV3TimePeriod.fromConsensus(consensus, true).getPeriodNumber());
+	}
 }

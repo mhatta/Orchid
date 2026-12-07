@@ -32,6 +32,19 @@ public final class HSV3TimePeriod {
 	 * Compute the current time period from a consensus document.
 	 */
 	public static HSV3TimePeriod fromConsensus(ConsensusDocument consensus) {
+		return fromConsensus(consensus, false);
+	}
+
+	/**
+	 * Compute the current time period from a consensus document.  In a test
+	 * network (Tor's TestingTorNetwork) a time period is one SRV protocol
+	 * run long, 24 voting intervals, as Tor makes it there so that periods
+	 * rotate within a test (get_time_period_length() of Tor); the
+	 * hsdir_interval parameter is not used.
+	 *
+	 * @since 3.2.0
+	 */
+	public static HSV3TimePeriod fromConsensus(ConsensusDocument consensus, boolean testingTorNetwork) {
 		final long validAfter = consensus.getValidAfterTime().getTime() / 1000;
 		long votingInterval = DEFAULT_VOTING_INTERVAL_SECONDS;
 		if(consensus.getFreshUntilTime() != null) {
@@ -40,7 +53,8 @@ public final class HSV3TimePeriod {
 				votingInterval = fu - validAfter;
 			}
 		}
-		return new HSV3TimePeriod(validAfter, consensus.getHSDirIntervalParameter(), votingInterval);
+		final long periodLength = testingTorNetwork ? (SRV_PROTOCOL_ROUNDS * votingInterval) / 60 : consensus.getHSDirIntervalParameter();
+		return new HSV3TimePeriod(validAfter, periodLength, votingInterval);
 	}
 
 	/**

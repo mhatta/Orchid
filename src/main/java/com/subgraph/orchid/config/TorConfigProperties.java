@@ -204,6 +204,8 @@ public final class TorConfigProperties {
                 c -> bool(c.getRequireClientProtocols())),
         option("MaxUnreadBytes", "How many bytes of a stream may wait unread before the stream is closed.",
                 c -> Long.toString(c.getMaxUnreadBytes())),
+        option("TestingTorNetwork", "Only for a Tor test network (chutney) with its own directory authorities.",
+                c -> bool(c.getTestingTorNetwork())),
         option("UseMicrodescriptors", "Download microdescriptors rather than full descriptors (auto, 1 or 0).",
                 c -> autoBool(c.getUseMicrodescriptors())),
         option("UseNTorHandshake", "Use the ntor handshake (auto, 1 or 0).",
@@ -512,6 +514,9 @@ public final class TorConfigProperties {
             return true;
         case "ipv6traffic":
             c.setIPv6Traffic(bool(v));
+            return true;
+        case "testingtornetwork":
+            c.setTestingTorNetwork(bool(v));
             return true;
         case "geoipfile":
             c.setGeoipFile(v.isEmpty() ? null : new java.io.File(v));

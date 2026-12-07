@@ -96,6 +96,7 @@ public class TorConfigImpl implements TorConfig {
     private volatile boolean counterGaloisOnion;
     private volatile boolean ipv6Traffic;
     private volatile File geoipFile;
+    private volatile boolean testingTorNetwork;
     private volatile long maxUnreadBytes = DEFAULT_MAX_UNREAD_BYTES;
     private volatile boolean requireClientProtocols = true;
     private volatile boolean circuitPadding;
@@ -489,6 +490,16 @@ public class TorConfigImpl implements TorConfig {
     @Override
     public void setCounterGaloisOnion(boolean value) {
         counterGaloisOnion = value;
+    }
+
+    @Override
+    public boolean getTestingTorNetwork() {
+        return testingTorNetwork;
+    }
+
+    @Override
+    public void setTestingTorNetwork(boolean value) {
+        testingTorNetwork = value;
     }
 
     @Override

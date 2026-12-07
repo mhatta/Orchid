@@ -432,6 +432,27 @@ public interface TorConfig {
 	}
 
 	/**
+	 * Whether the client is on a Tor test network (Tor's TestingTorNetwork,
+	 * as chutney sets it), with directory authorities of its own (see
+	 * {@link ApplicationProperties#setTrustedDirectoryAuthorities(String[])}).
+	 * For now it changes one thing: onion service time periods are 24
+	 * voting intervals long, as Tor makes them there, instead of
+	 * hsdir_interval; without it no onion service of a test network can be
+	 * reached.  Never turn it on for the public network.  The default
+	 * implementation returns false.
+	 *
+	 * @since 3.2.0
+	 */
+	default boolean getTestingTorNetwork() {
+		return false;
+	}
+
+	/** See {@link #getTestingTorNetwork()}.  The default implementation throws UnsupportedOperationException. */
+	default void setTestingTorNetwork(boolean value) {
+		throw new UnsupportedOperationException("setTestingTorNetwork");
+	}
+
+	/**
 	 * The geoip database of this client (Tor's "geoip" format, gzip if the
 	 * name ends in ".gz"), for the {cc} entries of node filters and the
 	 * country codes of {@link RelayInfo}.  Null, the default, uses the
