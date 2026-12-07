@@ -525,7 +525,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		dormantController.noteClientActivity();
 		checkClientProtocols();
 		if(name.endsWith(".onion")) {
-			return hiddenServiceManager.getStreamTo(name, port, isolationKey);
+			return hiddenServiceManager.getStreamTo(name, port, isolationKey, timeoutMillis);
 		}
 		validateHostname(name);
 		checkIsolationGroupLimit(isolationKey);

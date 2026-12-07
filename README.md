@@ -233,8 +233,10 @@ whole opening of a stream, retries on other circuits included, and so does
 `TorClient#openExitStreamTo(host, port, isolationKey, timeoutMillis)`.
 Without one, a stream is given up after 2 minutes, as Tor's `SocksTimeout`.
 A name that 3 exit relays cannot resolve fails at once, as in Tor, rather
-than being retried for as long as the application waits.  Streams to onion
-services do not take the timeout yet.
+than being retried for as long as the application waits.  Since 3.2.0
+streams to onion services keep to the timeout too, and a caller waiting for
+an onion service can be interrupted; a rendezvous circuit that opens after
+its caller gave up serves the next stream.
 
 ### Bridges
 

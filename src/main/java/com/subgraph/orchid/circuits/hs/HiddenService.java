@@ -27,6 +27,9 @@ public class HiddenService {
 	/* The rendezvous circuit for each stream isolation key; null is a valid key. */
 	private final Map<String, HiddenServiceCircuit> circuits = new HashMap<String, HiddenServiceCircuit>();
 	private final Object connectLock = new Object();
+	/* Attempts in progress to open a circuit, by isolation key (guarded by this) */
+	private final Map<String, java.util.concurrent.Future<HiddenServiceCircuit>> pendingAttempts =
+			new HashMap<String, java.util.concurrent.Future<HiddenServiceCircuit>>();
 
 	HiddenService(TorConfig config, HSV3Address address) {
 		this.config = config;
@@ -195,6 +198,19 @@ public class HiddenService {
 	 */
 	Object getConnectLock() {
 		return connectLock;
+	}
+
+	synchronized java.util.concurrent.Future<HiddenServiceCircuit> getPendingAttempt(String isolationKey) {
+		return pendingAttempts.get(isolationKey);
+	}
+
+	/* null forgets it */
+	synchronized void setPendingAttempt(String isolationKey, java.util.concurrent.Future<HiddenServiceCircuit> attempt) {
+		if(attempt == null) {
+			pendingAttempts.remove(isolationKey);
+		} else {
+			pendingAttempts.put(isolationKey, attempt);
+		}
 	}
 
 	synchronized void setCircuit(HiddenServiceCircuit circuit) {

@@ -4,6 +4,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import com.subgraph.orchid.ConsensusDocument;
@@ -27,6 +35,8 @@ public class HiddenServiceManager {
     private static final Logger logger = Logger.getInstance(HiddenServiceManager.class);
     private final static int RENDEZVOUS_RETRY_COUNT = 5;
     private final static int HS_STREAM_TIMEOUT = 20000;
+    /* As for exit streams (PendingExitStreams.DEFAULT_OPEN_TIMEOUT), Tor's SocksTimeout */
+    final static long DEFAULT_OPEN_TIMEOUT = 2 * 60 * 1000;
     /*
      * How long onion service code waits for a clean internal circuit before
      * giving up (it used to wait for ever).  Twice the default circuit build
@@ -39,6 +49,18 @@ public class HiddenServiceManager {
     private final Directory directory;
     private final HSV3Directories hsDirectories;
     private final CircuitManagerImpl circuitManager;
+    /*
+     * Opens the rendezvous circuits, so that a caller waits no longer than
+     * its deadline and can be interrupted (3.2.0).  An attempt that outlives
+     * its caller goes on, and its circuit serves the next stream.
+     */
+    private final ExecutorService connector = Executors.newCachedThreadPool(new ThreadFactory() {
+        public Thread newThread(Runnable r) {
+            final Thread t = new Thread(r, "Orchid onion service connect");
+            t.setDaemon(true);
+            return t;
+        }
+    });
 
     public HiddenServiceManager(TorConfig config, Directory directory, CircuitManagerImpl circuitManager) {
         this.config = config;
@@ -58,7 +80,20 @@ public class HiddenServiceManager {
      * different keys get circuits of their own.
      */
     public Stream getStreamTo(String onion, int port, String isolationKey) throws OpenFailedException, InterruptedException, TimeoutException {
+        return getStreamTo(onion, port, isolationKey, 0);
+    }
+
+    /**
+     * As {@link #getStreamTo(String, int, String)}, giving up after
+     * <code>timeoutMillis</code> (0: after 2 minutes, as for exit streams)
+     * with a TimeoutException.  The wait can be interrupted.
+     *
+     * @since 3.2.0
+     */
+    public Stream getStreamTo(String onion, int port, String isolationKey, long timeoutMillis) throws OpenFailedException, InterruptedException, TimeoutException {
         final HiddenService hs = getHiddenServiceForOnion(onion);
+        final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(
+                (timeoutMillis > 0) ? timeoutMillis : DEFAULT_OPEN_TIMEOUT);
         /*
          * A cached circuit can die between the check in getCircuitTo() and
          * the stream request.  When the stream fails because the circuit is
@@ -66,9 +101,9 @@ public class HiddenServiceManager {
          * failure (the service refused the port, say) is reported as is.
          */
         for(int attempt = 0; ; attempt++) {
-            final HiddenServiceCircuit circuit = getCircuitTo(hs, isolationKey);
+            final HiddenServiceCircuit circuit = getCircuitTo(hs, isolationKey, deadline);
             try {
-                return circuit.openStream(port, HS_STREAM_TIMEOUT);
+                return circuit.openStream(port, Math.min(HS_STREAM_TIMEOUT, remainingMillis(deadline)));
             } catch (StreamConnectFailedException e) {
                 if(!circuit.isConnected() && attempt == 0) {
                     discard(hs, circuit);
@@ -91,29 +126,105 @@ public class HiddenServiceManager {
         circuit.markForClose();
     }
 
+    private static long remainingMillis(long deadline) throws TimeoutException {
+        final long left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+        if(left <= 0) {
+            throw new TimeoutException("The onion service did not answer in time");
+        }
+        return left;
+    }
+
     /*
-     * Locks only this service: opening a rendezvous circuit takes up to
-     * several minutes (descriptor download and up to RENDEZVOUS_RETRY_COUNT
-     * attempts), and with one lock for the whole manager a single onion that
-     * does not answer held up the streams to every other onion service.
+     * The circuit for this isolation key: the one open, or the one an
+     * attempt in progress will open, waiting for it until the deadline.
+     *
+     * The attempt runs on the connector, locking only this service: opening
+     * a rendezvous circuit takes up to several minutes (descriptor download
+     * and up to RENDEZVOUS_RETRY_COUNT attempts), and with one lock for the
+     * whole manager a single onion that did not answer held up the streams
+     * to every other onion service.  Before 3.2.0 the caller ran the
+     * attempt itself, and other callers for the same service waited on that
+     * lock, uninterruptibly, for as long as it took.
      */
-    private HiddenServiceCircuit getCircuitTo(HiddenService hs, String isolationKey) throws OpenFailedException, InterruptedException {
-        synchronized(hs.getConnectLock()) {
+    private HiddenServiceCircuit getCircuitTo(final HiddenService hs, final String isolationKey, long deadline)
+            throws OpenFailedException, InterruptedException, TimeoutException {
+        final Future<HiddenServiceCircuit> attempt;
+        synchronized(hs) {
             final HiddenServiceCircuit existing = hs.getCircuit(isolationKey);
             if(existing != null) {
                 return existing;
             }
-            // One rendezvous circuit per isolation key, as many as for exit streams.
-            if(isolationKey != null && hs.pruneAndCountIsolationKeys() >= CircuitManagerImpl.MAX_ISOLATION_GROUPS) {
-                throw new OpenFailedException("Too many isolated streams open to "+ hs.getOnionAddressForLogging() +" at once");
+            final Future<HiddenServiceCircuit> pending = hs.getPendingAttempt(isolationKey);
+            if(pending != null) {
+                attempt = pending;
+            } else {
+                // One rendezvous circuit per isolation key, as many as for exit streams.
+                if(isolationKey != null && hs.pruneAndCountIsolationKeys() >= CircuitManagerImpl.MAX_ISOLATION_GROUPS) {
+                    throw new OpenFailedException("Too many isolated streams open to "+ hs.getOnionAddressForLogging() +" at once");
+                }
+                final FutureTask<HiddenServiceCircuit> task = new FutureTask<HiddenServiceCircuit>(new Callable<HiddenServiceCircuit>() {
+                    public HiddenServiceCircuit call() throws OpenFailedException {
+                        return openAndKeepCircuit(hs, isolationKey);
+                    }
+                });
+                hs.setPendingAttempt(isolationKey, task);
+                attempt = task;
+                try {
+                    connector.execute(task);
+                } catch (java.util.concurrent.RejectedExecutionException e) {
+                    hs.setPendingAttempt(isolationKey, null);
+                    throw new OpenFailedException("Orchid is stopping");
+                }
             }
-            final HiddenServiceCircuit c = openCircuitTo(hs);
-            if(c == null) {
-                throw new OpenFailedException("Failed to open circuit to "+ hs.getOnionAddressForLogging());
-            }
-            hs.setCircuit(isolationKey, c);
-            return c;
         }
+        try {
+            return attempt.get(remainingMillis(deadline), TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            final Throwable cause = e.getCause();
+            if(cause instanceof OpenFailedException) {
+                throw (OpenFailedException) cause;
+            }
+            throw new OpenFailedException("Failed to open circuit to "+ hs.getOnionAddressForLogging() +": "+ cause.getClass().getSimpleName());
+        } catch (TimeoutException e) {
+            throw new TimeoutException("The onion service did not answer in time");
+        }
+    }
+
+    /* On the connector: one attempt at a time for each service */
+    private HiddenServiceCircuit openAndKeepCircuit(HiddenService hs, String isolationKey) throws OpenFailedException {
+        try {
+            synchronized(hs.getConnectLock()) {
+                final HiddenServiceCircuit existing = hs.getCircuit(isolationKey);
+                if(existing != null) {
+                    return existing;
+                }
+                final HiddenServiceCircuit c = openCircuitTo(hs);
+                if(c == null) {
+                    throw new OpenFailedException("Failed to open circuit to "+ hs.getOnionAddressForLogging());
+                }
+                hs.setCircuit(isolationKey, c);
+                return c;
+            }
+        } finally {
+            synchronized(hs) {
+                hs.setPendingAttempt(isolationKey, null);
+            }
+        }
+    }
+
+    /**
+     * Stop the threads that open rendezvous circuits; attempts in progress
+     * are interrupted.
+     *
+     * @since 3.2.0
+     */
+    public void stop() {
+        connector.shutdownNow();
+    }
+
+    /* For TorClient#stop(): wait for those threads to end */
+    public boolean awaitStop(long timeoutMillis) throws InterruptedException {
+        return connector.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
     }
 
     private HiddenServiceCircuit openCircuitTo(HiddenService hs) throws OpenFailedException {

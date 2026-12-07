@@ -386,7 +386,8 @@ public class TorClient {
      * Open a stream as {@link #openExitStreamTo(String, int, String)} does,
      * giving up after <code>timeoutMillis</code> (0: after 2 minutes, as
      * Tor's SocksTimeout).  A name that 3 exit relays cannot resolve fails
-     * at once.  Streams to onion services do not take the timeout yet.
+     * at once.  Since 3.2.0 streams to onion services keep to the timeout
+     * too.
      * See {@link CircuitManager#openExitStreamTo(String, int, String, long)}.
      *
      * @since 3.1.1

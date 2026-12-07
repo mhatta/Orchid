@@ -205,4 +205,119 @@ public class HiddenServiceCircuitReuseTest {
 			assertTrue("waited "+ waited +" ms", waited >= 250 && waited < 5000);
 		}
 	}
+
+	/* A directory whose consensus lookup blocks until released (the attempt to open a circuit hangs) */
+	private static Directory blockingDirectory(final CountDownLatch entered, final CountDownLatch release) {
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getCurrentConsensusDocument()).andStubAnswer(new IAnswer<ConsensusDocument>() {
+			public ConsensusDocument answer() throws Throwable {
+				entered.countDown();
+				release.await(30, TimeUnit.SECONDS);
+				return null;
+			}
+		});
+		replay(directory);
+		return directory;
+	}
+
+	/* 3.2.0 (Z2): a stream to an onion service keeps to its deadline */
+	@Test(timeout = 20000)
+	public void testOnionStreamKeepsToItsDeadline() throws Exception {
+		final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+		final HiddenServiceManager m = manager(blockingDirectory(entered, release));
+		try {
+			final long start = System.nanoTime();
+			try {
+				m.getStreamTo(ONION_A, 80, null, 500);
+				fail("expected TimeoutException");
+			} catch(TimeoutException expected) {
+				final long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+				assertTrue("waited "+ waited +" ms", waited >= 450 && waited < 3000);
+				assertTrue(!expected.getMessage().contains(".onion"));
+			}
+		} finally {
+			release.countDown();
+			m.stop();
+		}
+	}
+
+	/* Two streams to one service share the attempt; a second caller waiting on it can be interrupted */
+	@Test(timeout = 20000)
+	public void testWaitingForAnAttemptCanBeInterrupted() throws Exception {
+		final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+		final java.util.concurrent.atomic.AtomicInteger lookups = new java.util.concurrent.atomic.AtomicInteger();
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getCurrentConsensusDocument()).andStubAnswer(new IAnswer<ConsensusDocument>() {
+			public ConsensusDocument answer() throws Throwable {
+				lookups.incrementAndGet();
+				entered.countDown();
+				release.await(30, TimeUnit.SECONDS);
+				return null;
+			}
+		});
+		replay(directory);
+		final HiddenServiceManager m = manager(directory);
+		try {
+			final java.util.concurrent.atomic.AtomicReference<Throwable> second = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+			final Thread first = new Thread(new Runnable() {
+				public void run() {
+					try {
+						m.getStreamTo(ONION_A, 80, null, 15000);
+					} catch(Exception e) {
+						// no consensus, after the release
+					}
+				}
+			});
+			first.setDaemon(true);
+			first.start();
+			assertTrue(entered.await(5, TimeUnit.SECONDS));
+			final Thread waiter = new Thread(new Runnable() {
+				public void run() {
+					try {
+						m.getStreamTo(ONION_A, 80, null, 15000);
+					} catch(Throwable t) {
+						second.set(t);
+					}
+				}
+			});
+			waiter.start();
+			Thread.sleep(300);
+			waiter.interrupt();
+			waiter.join(3000);
+			assertTrue("still waiting", !waiter.isAlive());
+			assertTrue(String.valueOf(second.get()), second.get() instanceof InterruptedException);
+			assertTrue("one attempt for both", lookups.get() == 1);
+		} finally {
+			release.countDown();
+			m.stop();
+		}
+	}
+
+	/* An attempt that outlives its caller goes on: its circuit serves the next stream */
+	@Test(timeout = 20000)
+	public void testACircuitOpenedAfterTheDeadlineIsKept() throws Exception {
+		final HiddenServiceManager m = manager(directoryWithoutConsensus());
+		final HiddenService hs = m.getHiddenServiceForOnion(ONION_A);
+		final java.util.concurrent.FutureTask<HiddenServiceCircuit> slow = new java.util.concurrent.FutureTask<HiddenServiceCircuit>(
+				new java.util.concurrent.Callable<HiddenServiceCircuit>() {
+					public HiddenServiceCircuit call() { return null; }
+				});
+		hs.setPendingAttempt(null, slow);
+		try {
+			m.getStreamTo(ONION_A, 80, null, 200);
+			fail("expected TimeoutException");
+		} catch(TimeoutException expected) {
+		}
+		// The attempt finishes later and keeps its circuit.
+		final Stream stream = createNiceMock(Stream.class);
+		replay(stream);
+		final HiddenServiceCircuit c = createNiceMock(HiddenServiceCircuit.class);
+		expect(c.isConnected()).andStubReturn(true);
+		expect(c.openStream(80, 20000)).andReturn(stream);
+		replay(c);
+		hs.setCircuit(c);
+		hs.setPendingAttempt(null, null);
+		assertSame(stream, m.getStreamTo(ONION_A, 80, null, 60000));
+		m.stop();
+	}
 }
