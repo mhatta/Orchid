@@ -48,4 +48,45 @@ public class CircuitPathChooserTest {
 			// expected
 		}
 	}
+
+	/* 3.2.0: a path for a circuit to be extended to an HSDir or an introduction point avoids it. */
+	@Test
+	public void testInternalPathAvoidsTheTarget() throws Exception {
+		final java.util.List<Router> routers = new java.util.ArrayList<Router>();
+		for(int i = 0; i < 6; i++) {
+			routers.add(relay("r"+ i, "10."+ i +".0.1"));
+		}
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getAllRouters()).andStubReturn(routers);
+		replay(directory);
+		final com.subgraph.orchid.config.TorConfigImpl config = new com.subgraph.orchid.config.TorConfigImpl();
+		final CircuitPathChooser chooser = CircuitPathChooser.create(config, directory);
+		for(Router target: routers) {
+			for(int i = 0; i < 30; i++) {
+				final java.util.List<Router> path = chooser.chooseInternalPathAvoiding(target);
+				org.junit.Assert.assertEquals(3, path.size());
+				org.junit.Assert.assertFalse(path.contains(target));
+			}
+		}
+	}
+
+	private static Router relay(String name, String address) {
+		final Router r = createNiceMock(Router.class);
+		expect(r.getNickname()).andStubReturn(name);
+		expect(r.getAddress()).andStubReturn(com.subgraph.orchid.data.IPv4Address.createFromString(address));
+		expect(r.isRunning()).andStubReturn(true);
+		expect(r.isValid()).andStubReturn(true);
+		expect(r.isFast()).andStubReturn(true);
+		expect(r.isStable()).andStubReturn(true);
+		expect(r.isPossibleGuard()).andStubReturn(true);
+		expect(r.hasBandwidth()).andStubReturn(true);
+		expect(r.getEstimatedBandwidth()).andStubReturn(1000);
+		final com.subgraph.orchid.Descriptor d = createNiceMock(com.subgraph.orchid.RouterMicrodescriptor.class);
+		replay(d);
+		expect(r.getCurrentDescriptor()).andStubReturn(d);
+		expect(r.getFamilyMembers()).andStubReturn(Collections.<String>emptySet());
+		expect(r.getFamilyIds()).andStubReturn(Collections.<String>emptySet());
+		replay(r);
+		return r;
+	}
 }

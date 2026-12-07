@@ -35,6 +35,8 @@ import com.subgraph.orchid.DormantListener;
 import com.subgraph.orchid.ExitCircuit;
 import com.subgraph.orchid.GuardInfo;
 import com.subgraph.orchid.InternalCircuit;
+import com.subgraph.orchid.logging.SafeLogging;
+import com.subgraph.orchid.circuits.path.PathSelectionFailedException;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.ResolveResult;
 import com.subgraph.orchid.Router;
@@ -1010,6 +1012,66 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 				requestedInternalCircuitCount -= 1;
 			}
 		}
+	}
+
+	/**
+	 * A clean internal circuit that can be extended to <code>target</code>
+	 * (an HSDir or an introduction point): none of its relays is
+	 * <code>target</code> or related to it (CircuitPathChooser#areRelated).
+	 * As in Tor (circuit_find_to_cannibalize()), a clean circuit holding
+	 * such a relay is not used; if no other is ready, a circuit is built
+	 * for the target, on a path that avoids it, the entry guard included.
+	 *
+	 * Before 3.2.0 the next clean circuit was taken whatever it held, and
+	 * extending it failed when it held the target.  That was rare on the
+	 * public network, but when an HSDir or an introduction point was the
+	 * client's own guard, every attempt through it failed; on a small
+	 * network (chutney's) most fetches of onion service descriptors did.
+	 *
+	 * @throws TimeoutException if no clean circuit became available in time
+	 * @throws OpenFailedException if the circuit for the target could not be built
+	 * @since 3.2.0
+	 */
+	public InternalCircuit getCleanInternalCircuitFor(Router target, long timeoutMillis)
+			throws InterruptedException, TimeoutException, OpenFailedException {
+		synchronized(cleanInternalCircuits) {
+			final java.util.Iterator<InternalCircuit> it = cleanInternalCircuits.iterator();
+			while(it.hasNext()) {
+				final InternalCircuit c = it.next();
+				if(!c.isMarkedForClose() && !isRelatedToCircuit(c, target)) {
+					it.remove();
+					return c;
+				}
+			}
+			if(cleanInternalCircuits.isEmpty()) {
+				final InternalCircuit c = getCleanInternalCircuit(timeoutMillis);
+				if(!isRelatedToCircuit(c, target)) {
+					return c;
+				}
+				// Still clean: for another target
+				cleanInternalCircuits.add(c);
+			}
+		}
+		logger.debug("No clean internal circuit avoids "+ SafeLogging.relay(target) +": building one for it");
+		final List<Router> path;
+		try {
+			path = pathChooser.chooseInternalPathAvoiding(target);
+		} catch (PathSelectionFailedException e) {
+			throw new OpenFailedException("No path avoiding "+ SafeLogging.relay(target) +": "+ e.getMessage());
+		}
+		return openInternalCircuitTo(path);
+	}
+
+	private boolean isRelatedToCircuit(InternalCircuit circuit, Router target) {
+		if(target == null || !(circuit instanceof CircuitImpl)) {
+			return false;
+		}
+		for(CircuitNode node: ((CircuitImpl) circuit).getNodeList()) {
+			if(node.getRouter() != null && pathChooser.areRelated(node.getRouter(), target)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/*

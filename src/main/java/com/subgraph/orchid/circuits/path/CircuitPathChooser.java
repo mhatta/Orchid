@@ -96,15 +96,34 @@ public class CircuitPathChooser {
 	 * circuit is extended from it to an introduction point or HSDir.
 	 */
 	public List<Router> chooseInternalPath() throws InterruptedException, PathSelectionFailedException {
+		return chooseInternalPath(null);
+	}
+
+	/**
+	 * An internal path to be extended to <code>target</code> (an HSDir or
+	 * an introduction point): none of its relays is the target or related
+	 * to it, as Tor chooses the path of a circuit it cannot cannibalize.
+	 * The entry guard is another one if the target is the guard or related
+	 * to it.
+	 *
+	 * @since 3.2.0
+	 */
+	public List<Router> chooseInternalPathAvoiding(Router target) throws InterruptedException, PathSelectionFailedException {
+		return chooseInternalPath(target);
+	}
+
+	private List<Router> chooseInternalPath(Router avoid) throws InterruptedException, PathSelectionFailedException {
+		final Set<Router> excluded = new HashSet<Router>();
+		if(avoid != null) {
+			excludeChosenRouterAndRelated(avoid, excluded);
+		}
 		if(vanguards == null) {
-			final Set<Router> excluded = Collections.emptySet();
 			final Router finalRouter = chooseMiddleNode(excluded);
 			if(finalRouter == null) {
 				throw new PathSelectionFailedException("Failed to select suitable final node for internal circuit");
 			}
-			return choosePathWithFinal(finalRouter);
+			return choosePathWithFinal(finalRouter, excluded);
 		}
-		final Set<Router> excluded = new HashSet<Router>();
 		final Router entryRouter = chooseEntryNode(excluded);
 		if(entryRouter == null) {
 			throw new PathSelectionFailedException("Failed to select suitable entry node");
@@ -159,10 +178,14 @@ public class CircuitPathChooser {
 	}
 
 	public List<Router> choosePathWithFinal(Router finalRouter) throws InterruptedException, PathSelectionFailedException {
+		return choosePathWithFinal(finalRouter, Collections.<Router>emptySet());
+	}
+
+	private List<Router> choosePathWithFinal(Router finalRouter, Set<Router> alsoExcluded) throws InterruptedException, PathSelectionFailedException {
 		if(finalRouter == null) {
 			throw new PathSelectionFailedException("No final node given for circuit path");
 		}
-		final Set<Router> excluded = new HashSet<Router>();
+		final Set<Router> excluded = new HashSet<Router>(alsoExcluded);
 		excludeChosenRouterAndRelated(finalRouter, excluded);
 
 		final Router middleRouter = chooseMiddleNode(excluded);
