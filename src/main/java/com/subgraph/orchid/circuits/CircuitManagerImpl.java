@@ -51,6 +51,7 @@ import com.subgraph.orchid.crypto.TorRandom;
 import com.subgraph.orchid.dashboard.DashboardRenderable;
 import com.subgraph.orchid.dashboard.DashboardRenderer;
 import com.subgraph.orchid.data.IPv4Address;
+import com.subgraph.orchid.data.IPv6Address;
 import com.subgraph.orchid.logging.Logger;
 import com.subgraph.orchid.misc.TrafficCounter;
 import com.subgraph.orchid.directory.downloader.DirectoryDownloaderImpl;
@@ -702,9 +703,30 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		if(lower.equals("localhost") || lower.endsWith(".localhost")) {
 			throw new OpenFailedException("Rejecting stream target with internal address: "+ forLogging(hostname));
 		}
-		if(IPv4Address.isValidIPv4AddressString(hostname)) {
-			maybeRejectInternalAddress(IPv4Address.createFromString(hostname));
+		if(isInternalAddressLiteral(hostname)) {
+			throw new OpenFailedException("Rejecting stream target with internal address: "+ forLogging(hostname));
 		}
+	}
+
+	/*
+	 * Whether the name is an internal address in any literal form.  Before
+	 * 3.2.0 only four decimal octets were read as an address; "127.1",
+	 * "2130706433" or "0x7f.0.0.1" went to the exit as names, and a
+	 * resolver that reads them as inet_aton(3) does would connect to its
+	 * own loopback.  Exits refuse those (ExitPolicyRejectPrivate), as they
+	 * do for C tor, which sends them too; Orchid now refuses them first.
+	 * IPv6 literals ("::1", "[fe80::1]", "::ffff:127.0.0.1") are checked as
+	 * well.
+	 */
+	static boolean isInternalAddressLiteral(String hostname) {
+		final IPv4Address v4 = IPv4Address.parseLoosely(hostname);
+		if(v4 != null) {
+			return isInternalAddress(v4);
+		}
+		if(IPv6Address.isValidIPv6AddressString(hostname)) {
+			return isInternalAddress(IPv6Address.createFromString(hostname));
+		}
+		return false;
 	}
 	
 	/*
@@ -737,6 +759,25 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 				|| (a & 0xFFF00000) == 0xAC100000	// 172.16.0.0/12, RFC 1918
 				|| (a & 0xFFFF0000) == 0xC0A80000	// 192.168.0.0/16, RFC 1918
 				|| first >= 224;					// multicast, reserved, broadcast
+	}
+
+	/*
+	 * As ClientRejectInternalAddresses in Tor: the unspecified address,
+	 * loopback, link-local, site-local, unique local (fc00::/7) and
+	 * multicast; an IPv4-mapped or IPv4-compatible address as the IPv4
+	 * address it carries.
+	 */
+	static boolean isInternalAddress(IPv6Address address) {
+		final IPv4Address embedded = address.getEmbeddedIPv4Address();
+		if(embedded != null) {
+			return isInternalAddress(embedded);
+		}
+		final byte[] a = address.getAddressBytes();
+		final int first = a[0] & 0xFF, second = a[1] & 0xFF;
+		return (first & 0xFE) == 0xFC						// fc00::/7, unique local
+				|| (first == 0xFE && (second & 0xC0) == 0x80)	// fe80::/10, link local
+				|| (first == 0xFE && (second & 0xC0) == 0xC0)	// fec0::/10, site local
+				|| first == 0xFF;								// multicast
 	}
 
 	public Stream openExitStreamTo(IPv4Address address, int port)

@@ -71,4 +71,20 @@ public class HostnameTest {
 			assertFalse(a, CircuitManagerImpl.isInternalAddress(IPv4Address.createFromString(a)));
 		}
 	}
+
+	/* 3.2.0 (Z5): internal addresses in the forms inet_aton(3) reads, and IPv6 literals */
+	@Test
+	public void testInternalAddressLiteralsInAnyForm() {
+		for(String a: new String[] { "127.1", "127.0.1", "2130706433", "0x7f.0.0.1", "0x7f000001", "017700000001",
+				"0177.0.0.1", "10.1", "167772161", "192.168.1", "0", "0x0",
+				"::1", "[::1]", "::", "fe80::1", "[fe80::1]", "fec0::1", "fd00::1", "fc12:3456::1",
+				"ff02::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:10.0.0.1", "::127.0.0.1" }) {
+			assertTrue(a, CircuitManagerImpl.isInternalAddressLiteral(a));
+		}
+		for(String a: new String[] { "8.8.8.8", "8.8.8", "134744072", "0x8080808", "example.com", "1.2.3.4.5",
+				"127.0.0.1.example.com", "0x7f.example", "1e100.net", "2001:db8::1", "2606:4700::1111",
+				"::ffff:8.8.8.8", "fe7f::1", "::ffff:1:2:3", "[::1", "1::2::3", "12345::1", "::1%eth0" }) {
+			assertFalse(a, CircuitManagerImpl.isInternalAddressLiteral(a));
+		}
+	}
 }

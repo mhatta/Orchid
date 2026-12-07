@@ -38,6 +38,77 @@ public class IPv4Address {
 		}	
 	}
 	
+	/**
+	 * Read an IPv4 address in any of the forms that inet_aton(3) accepts,
+	 * which many resolvers do: 1 to 4 parts, each decimal, octal (leading 0)
+	 * or hexadecimal (0x), the last filling the remaining bytes ("127.1",
+	 * "2130706433", "0x7f.0.0.1").  For the check of internal addresses: a
+	 * name in such a form must not slip through as a host name.
+	 *
+	 * @return the address, or null if the text is not one in any form.
+	 * @since 3.2.0
+	 */
+	public static IPv4Address parseLoosely(String text) {
+		if(text == null || text.isEmpty() || text.length() > 64 || text.endsWith(".")) {
+			return null;
+		}
+		final String[] parts = text.split("\\.", -1);
+		if(parts.length > 4) {
+			return null;
+		}
+		final long[] values = new long[parts.length];
+		for(int i = 0; i < parts.length; i++) {
+			values[i] = parseAtonPart(parts[i]);
+			if(values[i] < 0) {
+				return null;
+			}
+		}
+		long result = 0;
+		for(int i = 0; i < parts.length - 1; i++) {
+			if(values[i] > 0xFF) {
+				return null;
+			}
+			result |= values[i] << (24 - 8 * i);
+		}
+		final long last = values[parts.length - 1];
+		final int lastBits = 32 - 8 * (parts.length - 1);
+		if(last >= (1L << lastBits)) {
+			return null;
+		}
+		return new IPv4Address((int) (result | last));
+	}
+
+	/* A part of an inet_aton address, or -1 */
+	private static long parseAtonPart(String p) {
+		if(p.isEmpty()) {
+			return -1;
+		}
+		int radix = 10;
+		String digits = p;
+		if(p.length() > 1 && (p.startsWith("0x") || p.startsWith("0X"))) {
+			radix = 16;
+			digits = p.substring(2);
+			if(digits.isEmpty()) {
+				return 0;	// "0x" is 0 for inet_aton
+			}
+		} else if(p.length() > 1 && p.charAt(0) == '0') {
+			radix = 8;
+			digits = p.substring(1);
+		}
+		if(digits.length() > 11) {
+			return -1;
+		}
+		long v = 0;
+		for(int i = 0; i < digits.length(); i++) {
+			final int d = Character.digit(digits.charAt(i), radix);
+			if(d < 0 || digits.charAt(i) > 'f') {
+				return -1;
+			}
+			v = v * radix + d;
+		}
+		return v;
+	}
+
 	public static boolean isValidIPv4AddressString(String addressString) {
 		try {
 			createFromString(addressString);
