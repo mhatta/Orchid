@@ -60,6 +60,20 @@ public class CircuitCreationTask implements Runnable {
         this.lastNewCircuit = new AtomicLong();
     }
 
+    /*
+     * A build that fails while the client stops asks for another one; the
+     * executor, shut down, refuses it, and there is nothing to build.
+     */
+    private void launch(Runnable task) {
+        try {
+            executor.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            if(!executor.isShutdown()) {
+                throw e;
+            }
+        }
+    }
+
     /* TorClient#stop(): builds in progress are interrupted */
     void stop() {
         executor.shutdownNow();
@@ -128,7 +142,7 @@ public class CircuitCreationTask implements Runnable {
 
     private void launchExitStreamTask(ExitCircuit circuit, StreamExitRequest exitRequest) {
         final OpenExitStreamTask task = new OpenExitStreamTask(circuit, exitRequest);
-        executor.execute(task);
+        launch(task);
     }
 
     private void expireOldCircuits() {
@@ -221,7 +235,7 @@ public class CircuitCreationTask implements Runnable {
         final InternalCircuitImpl circuit = new InternalCircuitImpl(circuitManager);
         final CircuitCreationRequest request = new CircuitCreationRequest(pathChooser, circuit, internalBuildHandler, false);
         final CircuitBuildTask task = new CircuitBuildTask(request, connectionCache);
-        executor.execute(task);
+        launch(task);
         circuitManager.incrementPendingInternalCircuitCount();
     }
 
@@ -265,7 +279,7 @@ public class CircuitCreationTask implements Runnable {
         final Circuit circuit = circuitManager.createNewExitCircuit(exitRouter);
         final CircuitCreationRequest request = new CircuitCreationRequest(pathChooser, circuit, buildHandler, false);
         final CircuitBuildTask task = new CircuitBuildTask(request, connectionCache, initializationTracker);
-        executor.execute(task);
+        launch(task);
     }
 
     private CircuitBuildHandler createCircuitBuildHandler() {
