@@ -42,6 +42,11 @@ import com.subgraph.orchid.logging.Logger;
  *
  * Without a database every address has the country code {@value #UNKNOWN},
  * as addresses not in the database do.  The database is loaded on first use.
+ *
+ * <p>Since 3.2.0 a TorClient can have a database of its own, as a router
+ * of I2P or an app with several clients may need: see
+ * {@link com.subgraph.orchid.TorConfig#setGeoipFile(File)}, which comes
+ * before the list above for that client, and {@link #load(File)}.</p>
  */
 public class CountryCodeService {
     private static final Logger logger = Logger.getInstance(CountryCodeService.class);
@@ -68,6 +73,57 @@ public class CountryCodeService {
 
     public static CountryCodeService getInstance() {
         return Holder.INSTANCE;
+    }
+
+    /* Databases read from files named by TorConfig#setGeoipFile(), by path */
+    private static final Map<String, CountryCodeService> loadedFiles = new HashMap<String, CountryCodeService>();
+
+    /**
+     * The database of a client: the file of
+     * {@link com.subgraph.orchid.TorConfig#getGeoipFile()} if it is set and
+     * can be read, else {@link #getInstance()}.  A file is read once and
+     * shared by the clients that name it.
+     *
+     * @since 3.2.0
+     */
+    public static CountryCodeService forConfig(com.subgraph.orchid.TorConfig config) {
+        final File file = (config == null) ? null : config.getGeoipFile();
+        if(file == null) {
+            return getInstance();
+        }
+        final String key = file.getAbsolutePath();
+        synchronized(loadedFiles) {
+            CountryCodeService s = loadedFiles.get(key);
+            if(s == null) {
+                try {
+                    s = load(file);
+                } catch (IOException e) {
+                    logger.warn("Cannot read the geoip file '"+ file +"' of the configuration ("+ e.getMessage()
+                            +"); using the default database");
+                    return getInstance();
+                }
+                loadedFiles.put(key, s);
+            }
+            return s;
+        }
+    }
+
+    /**
+     * Read a database in Tor's geoip format from a file ("LOW,HIGH,CC"
+     * lines; a name ending in ".gz" is read as gzip).
+     *
+     * @throws IOException if the file cannot be read or is malformed
+     * @since 3.2.0
+     */
+    public static CountryCodeService load(File file) throws IOException {
+        final InputStream input = new FileInputStream(file);
+        try {
+            final CountryCodeService s = load(file.getName().endsWith(".gz") ? new GZIPInputStream(input) : input, file.getPath());
+            logger.debug("Loaded "+ s.getRangeCount() +" geoip ranges from "+ file);
+            return s;
+        } finally {
+            input.close();
+        }
     }
 
     /*

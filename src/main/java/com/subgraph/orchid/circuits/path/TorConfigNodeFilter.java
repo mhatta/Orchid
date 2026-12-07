@@ -43,7 +43,7 @@ public class TorConfigNodeFilter {
 	 * @throws TorException naming the options and entries that need the database
 	 */
 	public static void checkCountryCodes(TorConfig config) {
-		checkCountryCodes(config, CountryCodeService.getInstance().isAvailable());
+		checkCountryCodes(config, CountryCodeService.forConfig(config).isAvailable());
 	}
 
 	static void checkCountryCodes(TorConfig config, boolean geoipAvailable) {

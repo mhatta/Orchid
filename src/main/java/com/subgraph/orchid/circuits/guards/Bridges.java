@@ -13,6 +13,7 @@ import com.subgraph.orchid.Router;
 import com.subgraph.orchid.RouterDescriptor;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.config.TorConfigBridgeLine;
+import com.subgraph.orchid.geoip.CountryCodeService;
 import com.subgraph.orchid.transport.Transport;
 import com.subgraph.orchid.crypto.TorPublicKey;
 import com.subgraph.orchid.data.HexDigest;
@@ -255,6 +256,7 @@ public class Bridges {
         if(line.getFingerprint() != null) {
             bridge.setIdentity(line.getFingerprint());
         }
+        bridge.setCountryCodeService(CountryCodeService.forConfig(config));
         return bridge;
     }
 }

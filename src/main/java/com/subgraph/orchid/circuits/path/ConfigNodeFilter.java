@@ -8,8 +8,6 @@ import java.util.regex.Pattern;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.IPv4Address;
-import com.subgraph.orchid.geoip.CountryCodeService;
-import com.subgraph.orchid.logging.Logger;
 
 /**
  * Implements configuration options:
@@ -18,7 +16,6 @@ import com.subgraph.orchid.logging.Logger;
  *
  */
 public class ConfigNodeFilter implements RouterFilter {
-	private static final Logger logger = Logger.getInstance(ConfigNodeFilter.class);
 
 	private final static Pattern NETMASK_PATTERN = Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)/(\\d+)$");
 	private final static Pattern ADDRESS_BITS_PATTERN = Pattern.compile("^(\\d+\\.\\d+\\.\\d+\\.\\d+)/(\\d+)$");
@@ -162,10 +159,7 @@ public class ConfigNodeFilter implements RouterFilter {
 		if(!matcher.matches()) {
 			throw new IllegalArgumentException();
 		}
-		final CountryCodeService geoip = CountryCodeService.getInstance();
-		if(!geoip.isAvailable() && !CountryCodeService.UNKNOWN.equals(matcher.group(1))) {
-			logger.warn("Node filter "+ s +" matches no relay: there is no geoip database, so every relay's country is "+ CountryCodeService.UNKNOWN);
-		}
+		/* Without a geoip database the filter matches no relay; TorClient#start() refuses that (TorConfigNodeFilter#checkCountryCodes). */
 		return new CountryCodeFilter(matcher.group(1));
 	}
 	

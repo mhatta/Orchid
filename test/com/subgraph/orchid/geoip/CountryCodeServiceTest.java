@@ -6,11 +6,16 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.zip.GZIPOutputStream;
 import java.io.IOException;
 import java.nio.charset.Charset;
 
 import org.junit.Test;
 
+import com.subgraph.orchid.config.TorConfigImpl;
 import com.subgraph.orchid.data.IPv4Address;
 
 /*
@@ -76,6 +81,41 @@ public class CountryCodeServiceTest {
 			} catch (IOException e) {
 				// expected
 			}
+		}
+	}
+
+	/* A database per client (3.2.0): TorConfig#setGeoipFile(), gzip or not. */
+	@Test
+	public void testDatabaseOfAConfiguration() throws IOException {
+		final File plain = File.createTempFile("geoip", "");
+		final File gz = File.createTempFile("geoip", ".gz");
+		try {
+			write(new FileOutputStream(plain), DB);
+			write(new GZIPOutputStream(new FileOutputStream(gz)), DB.replace("JP", "DE"));
+			final TorConfigImpl a = new TorConfigImpl();
+			a.setGeoipFile(plain);
+			final TorConfigImpl b = new TorConfigImpl();
+			b.setGeoipFile(gz);
+			assertEquals("JP", cc(CountryCodeService.forConfig(a), "192.168.1.1"));
+			assertEquals("DE", cc(CountryCodeService.forConfig(b), "192.168.1.1"));
+			assertTrue(CountryCodeService.forConfig(a) == CountryCodeService.forConfig(a));
+			assertEquals(plain.getPath(), CountryCodeService.forConfig(a).getSource());
+
+			assertTrue(CountryCodeService.forConfig(new TorConfigImpl()) == CountryCodeService.getInstance());
+			final TorConfigImpl missing = new TorConfigImpl();
+			missing.setGeoipFile(new File(plain.getPath() + ".missing"));
+			assertTrue(CountryCodeService.forConfig(missing) == CountryCodeService.getInstance());
+		} finally {
+			plain.delete();
+			gz.delete();
+		}
+	}
+
+	private static void write(OutputStream out, String text) throws IOException {
+		try {
+			out.write(text.getBytes(Charset.forName("US-ASCII")));
+		} finally {
+			out.close();
 		}
 	}
 }

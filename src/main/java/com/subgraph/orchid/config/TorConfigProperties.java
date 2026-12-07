@@ -226,6 +226,9 @@ public final class TorConfigProperties {
         case "ipv6traffic":
             c.setIPv6Traffic(bool(v));
             return true;
+        case "geoipfile":
+            c.setGeoipFile(v.isEmpty() ? null : new java.io.File(v));
+            return true;
         case "circuitpadding":
             c.setCircuitPadding(bool(v));
             return true;

@@ -723,4 +723,9 @@ public class DirectoryImpl implements Directory {
     public RouterDescriptor getBasicDescriptorFromCache(HexDigest descriptorDigest) {
         return basicDescriptorCache.getDescriptor(descriptorDigest);
     }
+
+    @Override
+    public com.subgraph.orchid.geoip.CountryCodeService getCountryCodeService() {
+        return com.subgraph.orchid.geoip.CountryCodeService.forConfig(config);
+    }
 }

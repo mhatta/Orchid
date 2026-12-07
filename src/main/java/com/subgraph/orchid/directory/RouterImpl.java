@@ -303,7 +303,8 @@ public class RouterImpl implements Router {
 	public String getCountryCode() {
 		String cc = cachedCountryCode;
 		if(cc == null) {
-			cc = CountryCodeService.getInstance().getCountryCodeForAddress(getAddress());
+			final CountryCodeService geoip = (directory == null) ? CountryCodeService.getInstance() : directory.getCountryCodeService();
+			cc = geoip.getCountryCodeForAddress(getAddress());
 			cachedCountryCode = cc;
 		}
 		return cc;

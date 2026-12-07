@@ -431,6 +431,26 @@ public interface TorConfig {
 		throw new UnsupportedOperationException("setIPv6Traffic");
 	}
 
+	/**
+	 * The geoip database of this client (Tor's "geoip" format, gzip if the
+	 * name ends in ".gz"), for the {cc} entries of node filters and the
+	 * country codes of {@link RelayInfo}.  Null, the default, uses the
+	 * database shared by the JVM: see
+	 * {@link com.subgraph.orchid.geoip.CountryCodeService}.  A file that
+	 * cannot be read is logged and the shared database used.  Set it before
+	 * {@link TorClient#start()}.  The default implementation returns null.
+	 *
+	 * @since 3.2.0
+	 */
+	default java.io.File getGeoipFile() {
+		return null;
+	}
+
+	/** See {@link #getGeoipFile()}.  The default implementation throws UnsupportedOperationException. */
+	default void setGeoipFile(java.io.File file) {
+		throw new UnsupportedOperationException("setGeoipFile");
+	}
+
 	/** The default of {@link #getMaxUnreadBytes()}: 64 MiB. */
 	long DEFAULT_MAX_UNREAD_BYTES = 64L << 20;
 

@@ -76,4 +76,14 @@ public interface Directory {
 	default Set<HexDigest> getDescriptorsRequestedNow() {
 		return java.util.Collections.emptySet();
 	}
+
+	/**
+	 * The geoip database for the country codes of the routers.  The
+	 * default implementation returns the database shared by the JVM.
+	 *
+	 * @since 3.2.0
+	 */
+	default com.subgraph.orchid.geoip.CountryCodeService getCountryCodeService() {
+		return com.subgraph.orchid.geoip.CountryCodeService.getInstance();
+	}
 }

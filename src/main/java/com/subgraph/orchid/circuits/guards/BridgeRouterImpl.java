@@ -22,6 +22,8 @@ public class BridgeRouterImpl implements BridgeRouter {
 	private Descriptor descriptor;
 	
 	private volatile String cachedCountryCode;
+	/* The geoip database of the client, or null for the shared one */
+	private volatile CountryCodeService countryCodeService;
 	
 	private final String transport;
 	private final Map<String, String> transportArguments;
@@ -116,10 +118,15 @@ public class BridgeRouterImpl implements BridgeRouter {
 	public String getCountryCode() {
 		String cc = cachedCountryCode;
 		if(cc == null) {
-			cc = CountryCodeService.getInstance().getCountryCodeForAddress(getAddress());
+			final CountryCodeService geoip = countryCodeService;
+			cc = ((geoip == null) ? CountryCodeService.getInstance() : geoip).getCountryCodeForAddress(getAddress());
 			cachedCountryCode = cc;
 		}
 		return cc;
+	}
+
+	void setCountryCodeService(CountryCodeService service) {
+		countryCodeService = service;
 	}
 
 	public int getOnionPort() {
