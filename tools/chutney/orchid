@@ -1,0 +1,11 @@
+# The chutney network of Orchid's integration check (see doc/CHUTNEY.md):
+# authorities, exits for the streams of the check, and an onion service.
+# Orchid is the client.  Tor needs at least 5 relays to build onion service
+# circuits (a path of 3, a rendezvous point and an introduction point).
+Authority = Node(tag="a", authority=1, relay=1, torrc="authority.tmpl")
+ExitRelay = Node(tag="r", relay=1, exit=1, torrc="relay.tmpl")
+HS = Node(tag="h", hs=1, torrc="hs-v3.tmpl")
+
+NODES = Authority.getN(4) + ExitRelay.getN(2) + HS.getN(1)
+
+ConfigureNodes(NODES)

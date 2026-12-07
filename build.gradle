@@ -369,3 +369,18 @@ tasks.register('centralBundle', Zip) {
     // maven-metadata.xml is not part of a Central deployment.
     exclude '**/maven-metadata.xml*'
 }
+
+// Orchid against a Tor test network made by chutney (see doc/CHUTNEY.md):
+// gradle chutneyCheck -Pchutney.nodes=/path/to/chutney/net/nodes
+tasks.register('chutneyCheck', JavaExec) {
+    group = 'verification'
+    description = 'Runs Orchid against a running chutney network (-Pchutney.nodes=DIR).'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.subgraph.orchid.integration.ChutneyCheck'
+    args = [project.findProperty('chutney.nodes') ?: 'chutney/net/nodes']
+    // -Pchutney.logLevel=DEBUG for Orchid's debug messages
+    if(project.hasProperty('chutney.logLevel')) {
+        systemProperty 'com.subgraph.orchid.logLevel', project.property('chutney.logLevel')
+    }
+}
