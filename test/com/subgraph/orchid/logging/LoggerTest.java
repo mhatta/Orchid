@@ -105,4 +105,24 @@ public class LoggerTest {
 		assertEquals("INFO", ConsoleLogHandler.label(SysLog.INFORMATIONAL));
 		assertEquals("DEBUG", ConsoleLogHandler.label(SysLog.DEBUG));
 	}
+
+	/* 3.2.0: the default handler writes to System.err, never System.out */
+	@Test
+	public void testTheDefaultHandlerKeepsStdoutClean() {
+		final java.io.PrintStream out = System.out, err = System.err;
+		final java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(), e = new java.io.ByteArrayOutputStream();
+		try {
+			System.setOut(new java.io.PrintStream(o, true));
+			System.setErr(new java.io.PrintStream(e, true));
+			ConsoleLogHandler.INSTANCE.log(SysLog.WARNING, "Test", "to stderr", null);
+			ConsoleLogHandler.STDOUT.log(SysLog.WARNING, "Test", "to stdout", null);
+		} finally {
+			System.setOut(out);
+			System.setErr(err);
+		}
+		assertTrue(e.toString().contains("to stderr"));
+		assertFalse(e.toString().contains("to stdout"));
+		assertTrue(o.toString().contains("to stdout"));
+		assertFalse(o.toString().contains("to stderr"));
+	}
 }

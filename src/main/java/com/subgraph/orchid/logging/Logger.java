@@ -6,7 +6,8 @@ import com.subgraph.orchid.ApplicationProperties;
  * Orchid's logger.  Messages at or above
  * {@link ApplicationProperties#getLoggingThreshold()} go to the
  * {@link LogHandler} set with {@link #setHandler(LogHandler)}, by default
- * {@link ConsoleLogHandler} (<code>System.out</code>).
+ * {@link ConsoleLogHandler} (<code>System.err</code> since 3.2.0;
+ * <code>System.out</code> before).
  */
 public class Logger {
     private static volatile LogHandler handler = ConsoleLogHandler.INSTANCE;
