@@ -69,12 +69,22 @@ public class PendingExitStreams {
 		}
 		request.setDeadline(timeoutMillis > 0 ? timeoutMillis : DEFAULT_OPEN_TIMEOUT);
 		
-		synchronized(lock) {
-			pendingRequests.add(request);
-			try {
-				return handleRequest(request);
-			} finally {
-				pendingRequests.remove(request);
+		boolean opened = false;
+		try {
+			synchronized(lock) {
+				pendingRequests.add(request);
+				try {
+					final Stream stream = handleRequest(request);
+					opened = true;
+					return stream;
+				} finally {
+					pendingRequests.remove(request);
+				}
+			}
+		} finally {
+			// Outside the lock that every pending request shares (abandon() may close a stream)
+			if(!opened) {
+				request.abandon();
 			}
 		}
 	}
@@ -86,37 +96,28 @@ public class PendingExitStreams {
 	 * after MAX_RESOLVE_FAILURES of them.
 	 */
 	private Stream handleRequest(StreamExitRequest request) throws InterruptedException, TimeoutException, OpenFailedException {
-		boolean done = false;
-		try {
-			while(true) {
-				while(!request.isCompleted()) {
-					final long remaining = request.getRemainingTime();
-					if(remaining <= 0) {
-						logger.info("Giving up opening a stream to "+ request +": no exit connected in time");
-						throw new TimeoutException("No exit relay connected to the destination in time");
-					}
-					lock.wait(remaining);
+		while(true) {
+			while(!request.isCompleted()) {
+				final long remaining = request.getRemainingTime();
+				if(remaining <= 0) {
+					logger.info("Giving up opening a stream to "+ request +": no exit connected in time");
+					throw new TimeoutException("No exit relay connected to the destination in time");
 				}
-				try {
-					final Stream stream = request.getStream();
-					done = true;
-					return stream;
-				} catch (TimeoutException e) {
-					request.resetForRetry();
-				} catch (StreamConnectFailedException e) {
-					if(e.getReason() == RelayCell.REASON_RESOLVEFAILED
-							&& request.noteResolveFailure() >= MAX_RESOLVE_FAILURES) {
-						logger.info("Giving up opening a stream to "+ request +": "+ MAX_RESOLVE_FAILURES
-								+" exit relays could not resolve the name");
-						throw new OpenFailedException("The host name could not be resolved ("
-								+ MAX_RESOLVE_FAILURES +" exit relays tried)");
-					}
-					request.resetForRetry();
-				}
+				lock.wait(remaining);
 			}
-		} finally {
-			if(!done) {
-				request.abandon();
+			try {
+				return request.getStream();
+			} catch (TimeoutException e) {
+				request.resetForRetry();
+			} catch (StreamConnectFailedException e) {
+				if(e.getReason() == RelayCell.REASON_RESOLVEFAILED
+						&& request.noteResolveFailure() >= MAX_RESOLVE_FAILURES) {
+					logger.info("Giving up opening a stream to "+ request +": "+ MAX_RESOLVE_FAILURES
+							+" exit relays could not resolve the name");
+					throw new OpenFailedException("The host name could not be resolved ("
+							+ MAX_RESOLVE_FAILURES +" exit relays tried)");
+				}
+				request.resetForRetry();
 			}
 		}
 	}

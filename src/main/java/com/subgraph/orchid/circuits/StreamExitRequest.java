@@ -140,14 +140,16 @@ public class StreamExitRequest implements ExitTarget {
 	
 	void setCompletedSuccessfully(Stream stream) {
 		synchronized (requestCompletionLock) {
-			if(abandoned) {
-				// The caller gave up (deadline) while the exit was connecting.
-				stream.close();
+			if(!abandoned) {
+				this.stream = stream;
+				newStatus(CompletionStatus.SUCCESS);
 				return;
 			}
-			this.stream = stream;
-			newStatus(CompletionStatus.SUCCESS);
 		}
+		// The caller gave up (deadline) while the exit was connecting.  The
+		// stream is closed outside the lock that every pending request shares:
+		// closing sends RELAY_END, which can wait on a congested connection.
+		stream.close();
 	}
 	
 	void setInterrupted() {
@@ -201,11 +203,14 @@ public class StreamExitRequest implements ExitTarget {
 	 * other result is ignored.
 	 */
 	void abandon() {
+		final Stream opened;
 		synchronized (requestCompletionLock) {
 			abandoned = true;
-			if(completionStatus == CompletionStatus.SUCCESS && stream != null) {
-				stream.close();
-			}
+			opened = (completionStatus == CompletionStatus.SUCCESS) ? stream : null;
+		}
+		// Outside the shared lock, as in setCompletedSuccessfully()
+		if(opened != null) {
+			opened.close();
 		}
 	}
 

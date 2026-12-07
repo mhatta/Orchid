@@ -141,4 +141,44 @@ public class PendingExitStreamsTest {
         assertEquals(2, r.noteResolveFailure());
         assertNull(r.getIsolationKey());
     }
+
+    /* 3.2.0: a late stream is closed outside the lock that all requests share (Z3) */
+    @Test(timeout = 20000)
+    public void closingALateStreamHoldsUpNoOtherRequest() throws Exception {
+        final Future<Stream> first = open("slow.example", 200);
+        final StreamExitRequest late = nextRequest();
+        cause(first);
+
+        // Closing the late stream blocks, as a write on a congested connection would.
+        final java.util.concurrent.CountDownLatch closing = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        final Stream stuck = EasyMock.createMock(Stream.class);
+        stuck.close();
+        EasyMock.expectLastCall().andAnswer(new org.easymock.IAnswer<Object>() {
+            public Object answer() throws Throwable {
+                closing.countDown();
+                release.await();
+                return null;
+            }
+        });
+        EasyMock.replay(stuck);
+        final Thread closer = new Thread(new Runnable() {
+            public void run() {
+                late.setCompletedSuccessfully(stuck);
+            }
+        });
+        closer.start();
+        assertTrue(closing.await(5, TimeUnit.SECONDS));
+
+        // Meanwhile another request opens.
+        final Stream stream = EasyMock.createMock(Stream.class);
+        EasyMock.replay(stream);
+        final Future<Stream> second = open("example.com", 0);
+        nextRequest().setCompletedSuccessfully(stream);
+        assertSame(stream, second.get(5, TimeUnit.SECONDS));
+
+        release.countDown();
+        closer.join(5000);
+        EasyMock.verify(stuck);
+    }
 }
