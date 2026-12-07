@@ -383,6 +383,39 @@ public class TorClient {
     }
 
     /**
+     * Look up the addresses of a host name through an exit relay, as Tor's
+     * SOCKS RESOLVE does (RELAY_RESOLVE, tor-spec section 6.4): the name
+     * never reaches the local resolver.  The circuit is chosen as for a
+     * stream with this isolation key, so the lookup and the streams that
+     * follow can share an exit.  Exits answer IPv4 and IPv6 addresses.
+     *
+     * <p>The lookup is retried on another exit after a timeout or a
+     * transient failure of the exit's resolver, at most 3 of those, and
+     * given up after <code>timeoutMillis</code> (0: 2 minutes).  An address
+     * literal is answered at once.  Internal addresses and names (localhost)
+     * are refused, as for streams (ClientRejectInternalAddress).
+     *
+     * @throws OpenFailedException if the name does not exist, no exit could
+     *         look it up, or it is an onion address (which has none).
+     * @throws TimeoutException after <code>timeoutMillis</code>.
+     * @since 3.2.0
+     */
+    public ResolveResult resolve(String hostname, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+        ensureStarted();
+        return circuitManager.resolve(hostname, isolationKey, timeoutMillis);
+    }
+
+    /**
+     * {@link #resolve(String, String, long)} without an isolation key and
+     * with the default timeout.
+     *
+     * @since 3.2.0
+     */
+    public ResolveResult resolve(String hostname) throws InterruptedException, TimeoutException, OpenFailedException {
+        return resolve(hostname, null, 0);
+    }
+
+    /**
      * Open a stream as {@link #openExitStreamTo(String, int, String)} does,
      * giving up after <code>timeoutMillis</code> (0: after 2 minutes, as
      * Tor's SocksTimeout).  A name that 3 exit relays cannot resolve fails

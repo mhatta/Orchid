@@ -7,6 +7,7 @@ import java.util.concurrent.TimeoutException;
 
 import com.subgraph.orchid.CircuitManager;
 import com.subgraph.orchid.OpenFailedException;
+import com.subgraph.orchid.ResolveResult;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.logging.Logger;
@@ -127,6 +128,10 @@ public class SocksClientTask implements Runnable {
             if(requestRead != null) {
                 requestRead.run();
             }
+            if(request.isResolveRequest()) {
+                processResolve(request);
+                return;
+            }
             if(!request.isConnectRequest()) {
                 logger.warn("Non connect command ("+ request.getCommandCode() + ")");
                 request.sendError(true);
@@ -174,6 +179,48 @@ public class SocksClientTask implements Runnable {
         } 
     }
 
+
+    /*
+     * Tor's RESOLVE (0xF0): the name is looked up by an exit (RELAY_RESOLVE),
+     * since 3.2.0; before, the command was refused.  The first IPv4 address
+     * is given (SOCKS 4a can carry no other), or for SOCKS 5 the first IPv6
+     * one when there is no IPv4 address.
+     */
+    private void processResolve(SocksRequest request) throws SocksRequestException {
+        counters.record(request.getProfile(), request.isAddressOnly(), false);
+        if(sessions != null) {
+            sessions.request(socket, request.getProfile(), request.getStreamIsolationKey());
+        }
+        if(!request.hasHostname()) {
+            // An address resolves to itself
+            request.sendResolved(request.getAddress().getAddressDataBytes());
+            return;
+        }
+        try {
+            final ResolveResult result = circuitManager.resolve(request.getHostname(), request.getStreamIsolationKey(), config.getSocksTimeout());
+            byte[] answer = null;
+            for(java.net.InetAddress a: result.getAddresses()) {
+                if(a.getAddress().length == 4) {
+                    answer = a.getAddress();
+                    break;
+                } else if(answer == null) {
+                    answer = a.getAddress();
+                }
+            }
+            if(answer == null || !request.sendResolved(answer)) {
+                request.sendNotFound();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            request.sendError(false);
+        } catch (TimeoutException e) {
+            logger.info("SOCKS RESOLVE of "+ request.getTarget() + " timed out");
+            request.sendError(false);
+        } catch (OpenFailedException e) {
+            logger.info("SOCKS RESOLVE of "+ request.getTarget() + " failed: "+ e.getMessage());
+            request.sendNotFound();
+        }
+    }
 
     private void runOpenConnection(Stream stream) {
         clearNegotiationTimeout();

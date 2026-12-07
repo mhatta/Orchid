@@ -21,6 +21,10 @@ public class OpenExitStreamTask implements Runnable {
     public void run() {
         logger.debug("Attempting to open stream to "+ exitRequest);
         try {
+            if(exitRequest.isResolveRequest()) {
+                resolve();
+                return;
+            }
             exitRequest.setCompletedSuccessfully(tryOpenExitStream());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -36,6 +40,32 @@ public class OpenExitStreamTask implements Runnable {
                 circuit.markForClose();
                 exitRequest.setStreamOpenFailure(e.getReason());
             }
+        }
+    }
+
+    /*
+     * RELAY_RESOLVE (3.2.0).  A transient failure of the exit's resolver is
+     * retried on another circuit, as RESOLVEFAILED for a stream; the circuit
+     * stays usable.
+     */
+    private void resolve() throws InterruptedException, TimeoutException, StreamConnectFailedException {
+        if(!(circuit instanceof ExitCircuitImpl)) {
+            exitRequest.setExitFailed();
+            return;
+        }
+        final ResolveAnswer answer;
+        try {
+            answer = ((ExitCircuitImpl) circuit).resolve(exitRequest.getHostname(), exitRequest.getStreamTimeout());
+        } catch (com.subgraph.orchid.TorParsingException e) {
+            logger.info("Malformed RELAY_RESOLVED from an exit: "+ e.getMessage());
+            circuit.markForClose();
+            exitRequest.setStreamOpenFailure(com.subgraph.orchid.RelayCell.REASON_TORPROTOCOL);
+            return;
+        }
+        if(answer.isTransientError()) {
+            exitRequest.setStreamOpenFailure(com.subgraph.orchid.RelayCell.REASON_RESOLVEFAILED);
+        } else {
+            exitRequest.setCompletedResolved(answer);
         }
     }
 

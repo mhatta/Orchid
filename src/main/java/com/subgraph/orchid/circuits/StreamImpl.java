@@ -40,6 +40,8 @@ public class StreamImpl implements Stream, DashboardRenderable {
     private boolean relayEndReceived;
     private int relayEndReason;
     private boolean relayConnectedReceived;
+    /* The RELAY_RESOLVED cell answering resolve(), copied (guarded by waitConnectLock) */
+    private byte[] resolvedPayload;
     private final Object waitConnectLock = new Object();
     private final Object windowLock = new Object();
     private int packageWindow;
@@ -163,6 +165,17 @@ public class StreamImpl implements Stream, DashboardRenderable {
         } else if(cell.getRelayCommand() == RelayCell.RELAY_CONNECTED) {
             synchronized(waitConnectLock) {
                 relayConnectedReceived = true;
+                waitConnectLock.notifyAll();
+            }
+        } else if(cell.getRelayCommand() == RelayCell.RELAY_RESOLVED) {
+            synchronized(waitConnectLock) {
+                if(!isResolveStream || resolvedPayload != null) {
+                    rejection = "RELAY_RESOLVED that answers no RELAY_RESOLVE";
+                    return false;
+                }
+                final byte[] payload = new byte[cell.cellBytesRemaining()];
+                cell.getByteArray(payload);
+                resolvedPayload = payload;
                 waitConnectLock.notifyAll();
             }
         } else if(cell.getRelayCommand() == RelayCell.RELAY_SENDME) {
@@ -521,6 +534,49 @@ public class StreamImpl implements Stream, DashboardRenderable {
         final RelayCell cell = new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), streamId, RelayCell.RELAY_BEGIN_DIR);
         circuit.sendRelayCellToFinalNode(cell);
         waitForRelayConnected(timeout);
+    }
+
+    /* Set by resolve(): the stream id serves only RELAY_RESOLVE, no stream is opened */
+    private volatile boolean isResolveStream;
+
+    /**
+     * Ask the exit for the addresses of <code>hostname</code> (RELAY_RESOLVE)
+     * and return its RELAY_RESOLVED answer.  No stream is opened at the exit,
+     * so none is closed: the id is released without RELAY_END.
+     *
+     * @throws StreamConnectFailedException with REASON_RESOLVEFAILED for a
+     *         transient error of the exit's resolver, or the reason of a
+     *         RELAY_END.
+     */
+    ResolveAnswer resolve(String hostname, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
+        isResolveStream = true;
+        streamTarget = SafeLogging.target(hostname, 0);
+        try {
+            final RelayCell cell = new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), streamId, RelayCell.RELAY_RESOLVE);
+            cell.putString(hostname);
+            circuit.sendRelayCellToFinalNode(cell);
+            final long start = System.currentTimeMillis();
+            long elapsed = 0;
+            final byte[] payload;
+            synchronized(waitConnectLock) {
+                while(resolvedPayload == null) {
+                    if(relayEndReceived) {
+                        throw new StreamConnectFailedException(relayEndReason);
+                    }
+                    if(elapsed >= timeout) {
+                        throw new TimeoutException();
+                    }
+                    waitConnectLock.wait(timeout - elapsed);
+                    elapsed = System.currentTimeMillis() - start;
+                }
+                payload = resolvedPayload;
+            }
+            return ResolveAnswer.parse(payload);
+        } finally {
+            relayEndReceived = true;	// nothing to end at the exit
+            isClosed = true;
+            circuit.removeStream(this);
+        }
     }
 
     void openExit(String target, int port, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {

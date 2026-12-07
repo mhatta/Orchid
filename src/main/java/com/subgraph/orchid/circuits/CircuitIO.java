@@ -312,7 +312,6 @@ public class CircuitIO implements DashboardRenderable {
             break;
         case RelayCell.RELAY_EXTENDED:
         case RelayCell.RELAY_EXTENDED2:
-        case RelayCell.RELAY_RESOLVED:
         case RelayCell.RELAY_COMMAND_RENDEZVOUS_ESTABLISHED:
         case RelayCell.RELAY_COMMAND_INTRODUCE_ACK:
         case RelayCell.RELAY_COMMAND_RENDEZVOUS2:
@@ -322,7 +321,7 @@ public class CircuitIO implements DashboardRenderable {
                 rejectCell(relayCell, "reply cell "+ name +" from a hop that is not the last one");
                 return;
             }
-            // Orchid sends neither EXTEND nor RESOLVE, so EXTENDED and RESOLVED are never expected.
+            // Orchid sends no EXTEND, so EXTENDED is never expected.
             if(!takeExpectedReply(relayCell.getRelayCommand())) {
                 rejectCell(relayCell, "reply cell "+ name +" to no request");
                 return;
@@ -332,6 +331,14 @@ public class CircuitIO implements DashboardRenderable {
         case RelayCell.RELAY_DATA:
         case RelayCell.RELAY_END:
         case RelayCell.RELAY_CONNECTED:
+            processRelayDataCell(relayCell);
+            break;
+        case RelayCell.RELAY_RESOLVED:
+            // The answer to a RELAY_RESOLVE (3.2.0), on the stream id it was sent with
+            if(relayCell.getStreamId() == 0) {
+                rejectCell(relayCell, "RELAY_RESOLVED without a stream");
+                return;
+            }
             processRelayDataCell(relayCell);
             break;
         case RelayCell.RELAY_COMMAND_XOFF:

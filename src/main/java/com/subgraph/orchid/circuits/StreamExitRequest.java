@@ -20,9 +20,12 @@ public class StreamExitRequest implements ExitTarget {
 	private final int port;
 	private final Object requestCompletionLock;
 	private final String isolationKey;
+	/* A RELAY_RESOLVE of hostname rather than a stream (3.2.0) */
+	private final boolean resolve;
 	
 	@GuardedBy("requestCompletionLock") private CompletionStatus completionStatus;	
 	@GuardedBy("requestCompletionLock") private Stream stream;
+	@GuardedBy("requestCompletionLock") private ResolveAnswer resolved;
 	@GuardedBy("requestCompletionLock") private int streamOpenFailReason;
 	@GuardedBy("requestCompletionLock") private boolean abandoned;
 	
@@ -46,10 +49,25 @@ public class StreamExitRequest implements ExitTarget {
 	}
 
 	StreamExitRequest(Object requestCompletionLock, String hostname, int port, String isolationKey) {
-		this(requestCompletionLock, false, hostname, null, port, isolationKey);
+		this(requestCompletionLock, false, hostname, null, port, isolationKey, false);
+	}
+
+	/*
+	 * Any exit may answer a RELAY_RESOLVE; the request is matched with exits
+	 * as a stream to port 443 would be, the port nearly every exit allows.
+	 */
+	static final int RESOLVE_PORT = 443;
+
+	static StreamExitRequest forResolve(Object requestCompletionLock, String hostname, String isolationKey) {
+		return new StreamExitRequest(requestCompletionLock, false, hostname, null, RESOLVE_PORT, isolationKey, true);
 	}
 	
 	private StreamExitRequest(Object requestCompletionLock, boolean isAddress, String hostname, IPv4Address address, int port, String isolationKey) {
+		this(requestCompletionLock, isAddress, hostname, address, port, isolationKey, false);
+	}
+
+	private StreamExitRequest(Object requestCompletionLock, boolean isAddress, String hostname, IPv4Address address, int port, String isolationKey, boolean resolve) {
+		this.resolve = resolve;
 		this.requestCompletionLock = requestCompletionLock;
 		this.isolationKey = isolationKey;
 		this.isAddress = isAddress;
@@ -57,6 +75,10 @@ public class StreamExitRequest implements ExitTarget {
 		this.address = address;
 		this.port = port;
 		this.completionStatus = CompletionStatus.NOT_COMPLETED;
+	}
+
+	boolean isResolveRequest() {
+		return resolve;
 	}
 
 	public boolean isAddressTarget() {
@@ -152,6 +174,15 @@ public class StreamExitRequest implements ExitTarget {
 		stream.close();
 	}
 	
+	void setCompletedResolved(ResolveAnswer answer) {
+		synchronized (requestCompletionLock) {
+			if(!abandoned) {
+				resolved = answer;
+				newStatus(CompletionStatus.SUCCESS);
+			}
+		}
+	}
+
 	void setInterrupted() {
 		synchronized (requestCompletionLock) {
 			newStatus(CompletionStatus.INTERRUPTED);	
@@ -185,6 +216,14 @@ public class StreamExitRequest implements ExitTarget {
 			default:
 				throw new IllegalStateException("Unknown completion status");
 			}
+		}
+	}
+
+	/* The answer to a resolve request, once completed successfully (else as getStream() throws) */
+	ResolveAnswer getResolved() throws OpenFailedException, TimeoutException, StreamConnectFailedException, InterruptedException {
+		getStream();
+		synchronized(requestCompletionLock) {
+			return resolved;
 		}
 	}
 
@@ -231,6 +270,9 @@ public class StreamExitRequest implements ExitTarget {
 	}
 	
 	public String toString() {
+		if(resolve) {
+			return "RESOLVE "+ SafeLogging.target(hostname, 0);
+		}
 		return SafeLogging.target(isAddress ? address.toString() : hostname, port);
 	}
 }

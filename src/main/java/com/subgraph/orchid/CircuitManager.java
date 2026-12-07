@@ -166,6 +166,18 @@ public interface CircuitManager {
 		return openExitStreamTo(hostname, port, isolationKey);
 	}
 
+	/**
+	 * Look up the addresses of a host name through an exit relay
+	 * (RELAY_RESOLVE), on a circuit chosen as for a stream with this
+	 * isolation key.  See {@link TorClient#resolve(String, String, long)}.
+	 * The default implementation refuses.
+	 *
+	 * @since 3.2.0
+	 */
+	default ResolveResult resolve(String hostname, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		throw new OpenFailedException("Name lookups through exits are not supported by "+ getClass().getName());
+	}
+
 	/** See {@link #openExitStreamTo(String, int, String)}. */
 	default Stream openExitStreamTo(IPv4Address address, int port, String isolationKey) throws InterruptedException, TimeoutException, OpenFailedException {
 		if(isolationKey != null) {

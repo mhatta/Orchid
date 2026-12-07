@@ -36,6 +36,7 @@ import com.subgraph.orchid.ExitCircuit;
 import com.subgraph.orchid.GuardInfo;
 import com.subgraph.orchid.InternalCircuit;
 import com.subgraph.orchid.OpenFailedException;
+import com.subgraph.orchid.ResolveResult;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.StreamConnectFailedException;
@@ -793,6 +794,42 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		checkIsolationGroupLimit(isolationKey);
 		circuitCreationTask.predictPort(port);
 		return pendingExitStreams.openExitStream(address, port, isolationKey);
+	}
+
+	/*
+	 * RELAY_RESOLVE through an exit (3.2.0).  An address literal is answered
+	 * at once, as Tor does; .onion names have no address.  Internal
+	 * addresses and names (localhost) are refused as for streams.
+	 */
+	@Override
+	public ResolveResult resolve(String hostname, String isolationKey, long timeoutMillis)
+			throws InterruptedException, TimeoutException, OpenFailedException {
+		final String name = normalizeHostname(hostname);
+		if(name.endsWith(".onion")) {
+			throw new OpenFailedException("An onion service has no address to look up");
+		}
+		validateHostname(name);
+		if(IPv4Address.isValidIPv4AddressString(name)) {
+			return new ResolveResult(name, Collections.singletonList(addressOf(name, IPv4Address.createFromString(name).getAddressDataBytes())), 0);
+		}
+		dormantController.noteClientActivity();
+		checkClientProtocols();
+		checkIsolationGroupLimit(isolationKey);
+		final ResolveAnswer answer = pendingExitStreams.resolve(name, isolationKey, timeoutMillis);
+		final List<InetAddress> addresses = new ArrayList<InetAddress>();
+		for(byte[] a: answer.getAddresses()) {
+			addresses.add(addressOf(name, a));
+		}
+		return new ResolveResult(name, addresses, answer.getTtl());
+	}
+
+	/* An InetAddress made from bytes, carrying the name: no lookup, ever */
+	private static InetAddress addressOf(String name, byte[] bytes) {
+		try {
+			return InetAddress.getByAddress(name, bytes);
+		} catch (java.net.UnknownHostException e) {
+			throw new IllegalArgumentException(e);	// only for a wrong length
+		}
 	}
 
 	/* Refuse the stream if the network requires protocols Orchid lacks (TorConfig#getRequireClientProtocols) */

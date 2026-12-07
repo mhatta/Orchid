@@ -56,6 +56,11 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 		}
 	}
 	
+	/* RELAY_RESOLVE on this circuit (see StreamImpl#resolve) */
+	ResolveAnswer resolve(String hostname, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
+		return createNewStream().resolve(hostname, timeout);
+	}
+
 	public void recordFailedExitTarget(ExitTarget target) {
 		synchronized(failedExitRequests) {
 			failedExitRequests.add(target);

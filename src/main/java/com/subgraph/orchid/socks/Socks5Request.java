@@ -22,6 +22,7 @@ public class Socks5Request extends SocksRequest {
 	final static int SOCKS5_ADDRESS_IPV6 = 4;
 	final static int SOCKS5_STATUS_SUCCESS = 0;
 	final static int SOCKS5_STATUS_FAILURE = 1;
+	final static int SOCKS5_STATUS_HOST_UNREACHABLE = 4;
 	final static int SOCKS5_STATUS_CONNECTION_REFUSED = 5;
 	final static int SOCKS5_STATUS_COMMAND_NOT_SUPPORTED = 7;
 	final static int SOCKS5_STATUS_ADDRESS_TYPE_NOT_SUPPORTED = 8;
@@ -41,6 +42,27 @@ public class Socks5Request extends SocksRequest {
 		return command == SOCKS5_COMMAND_CONNECT;
 	}
 	
+	boolean isResolveRequest() {
+		return command == SOCKS5_COMMAND_RESOLV;
+	}
+
+	/* VER REP RSV ATYP BND.ADDR BND.PORT(0), as Tor answers RESOLVE */
+	boolean sendResolved(byte[] address) throws SocksRequestException {
+		final byte[] response = new byte[4 + address.length + 2];
+		response[0] = SOCKS5_VERSION;
+		response[1] = SOCKS5_STATUS_SUCCESS;
+		response[3] = (byte) ((address.length == 4) ? SOCKS5_ADDRESS_IPV4 : SOCKS5_ADDRESS_IPV6);
+		System.arraycopy(address, 0, response, 4, address.length);
+		socketWrite(response);
+		return true;
+	}
+
+	/* As Tor: host unreachable */
+	@Override
+	void sendNotFound() throws SocksRequestException {
+		sendResponse(SOCKS5_STATUS_HOST_UNREACHABLE);
+	}
+
 	public int getCommandCode() {
 		return command;
 	}

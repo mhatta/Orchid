@@ -63,6 +63,36 @@ public class PendingExitStreams {
 		return openExitStreamByRequest(request, timeoutMillis);
 	}
 	
+	/**
+	 * Ask an exit for the addresses of <code>hostname</code> (RELAY_RESOLVE),
+	 * with the same retries and deadline as a stream: another exit after a
+	 * timeout or a transient failure of the exit's resolver, at most
+	 * MAX_RESOLVE_FAILURES of those.
+	 *
+	 * @throws OpenFailedException if the name does not exist, or no exit
+	 *         could resolve it.
+	 */
+	ResolveAnswer resolve(String hostname, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		final StreamExitRequest request = StreamExitRequest.forResolve(lock, hostname, isolationKey);
+		request.setDeadline(timeoutMillis > 0 ? timeoutMillis : DEFAULT_OPEN_TIMEOUT);
+		final ResolveAnswer answer;
+		synchronized(lock) {
+			pendingRequests.add(request);
+			try {
+				handleRequest(request);
+				answer = request.getResolved();
+			} catch (StreamConnectFailedException e) {
+				throw new IllegalStateException(e);	// handleRequest() retries these
+			} finally {
+				pendingRequests.remove(request);
+			}
+		}
+		if(answer.isNotFound()) {
+			throw new OpenFailedException("The host name does not exist");
+		}
+		return answer;
+	}
+
 	private Stream openExitStreamByRequest(StreamExitRequest request, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
 		if(config.getCircuitStreamTimeout() != 0) {
 			request.setStreamTimeout(config.getCircuitStreamTimeout());
@@ -74,9 +104,12 @@ public class PendingExitStreams {
 			synchronized(lock) {
 				pendingRequests.add(request);
 				try {
-					final Stream stream = handleRequest(request);
+					handleRequest(request);
+					final Stream stream = request.getStream();
 					opened = true;
 					return stream;
+				} catch (StreamConnectFailedException e) {
+					throw new IllegalStateException(e);	// handleRequest() retries these
 				} finally {
 					pendingRequests.remove(request);
 				}
@@ -95,7 +128,7 @@ public class PendingExitStreams {
 	 * deadline.  A name that the exit relays cannot resolve is given up
 	 * after MAX_RESOLVE_FAILURES of them.
 	 */
-	private Stream handleRequest(StreamExitRequest request) throws InterruptedException, TimeoutException, OpenFailedException {
+	private void handleRequest(StreamExitRequest request) throws InterruptedException, TimeoutException, OpenFailedException {
 		while(true) {
 			while(!request.isCompleted()) {
 				final long remaining = request.getRemainingTime();
@@ -106,7 +139,8 @@ public class PendingExitStreams {
 				lock.wait(remaining);
 			}
 			try {
-				return request.getStream();
+				request.getStream();
+				return;
 			} catch (TimeoutException e) {
 				request.resetForRetry();
 			} catch (StreamConnectFailedException e) {

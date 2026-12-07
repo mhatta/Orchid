@@ -37,12 +37,36 @@ public class UnsolicitedCellTest {
 		assertClosedForProtocolError(relay, circuit);
 	}
 
+	/*
+	 * Since 3.2.0 Orchid sends RELAY_RESOLVE: a RELAY_RESOLVED on a stream
+	 * that is not a lookup, or without a stream, closes the circuit; one for
+	 * a stream id no longer in use (a late answer) is dropped, as late DATA
+	 * and END cells are.
+	 */
 	@Test(timeout = 20000)
-	public void testResolvedIsNeverExpected() throws InterruptedException {
+	public void testResolvedOnAStreamClosesCircuit() throws InterruptedException {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = CircuitExtenderTest.buildCircuit(relay);
+		final StreamImpl stream = circuit.createNewStream();
+		relay.sendBackward(EXIT, RelayCell.RELAY_RESOLVED, stream.getStreamId(), new byte[] { 4, 4, 1, 2, 3, 4, 0, 0, 0, 60 });
+		assertClosedForProtocolError(relay, circuit);
+	}
+
+	@Test(timeout = 20000)
+	public void testResolvedWithoutStreamClosesCircuit() throws InterruptedException {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = CircuitExtenderTest.buildCircuit(relay);
+		relay.sendBackward(EXIT, RelayCell.RELAY_RESOLVED, 0, new byte[] { 1, 2, 3 });
+		assertClosedForProtocolError(relay, circuit);
+	}
+
+	@Test(timeout = 20000)
+	public void testLateResolvedIsDropped() throws InterruptedException {
 		final FakeRelay relay = new FakeRelay(3);
 		final CircuitImpl circuit = CircuitExtenderTest.buildCircuit(relay);
 		relay.sendBackward(EXIT, RelayCell.RELAY_RESOLVED, 7, new byte[] { 1, 2, 3 });
-		assertClosedForProtocolError(relay, circuit);
+		relay.drain();
+		assertNull(circuit.getDestroyReason());
 	}
 
 	@Test(timeout = 20000)

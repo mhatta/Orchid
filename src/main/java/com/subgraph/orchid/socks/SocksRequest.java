@@ -48,6 +48,17 @@ public abstract class SocksRequest {
     abstract void sendSuccess() throws SocksRequestException;
     abstract void sendConnectionRefused() throws SocksRequestException;
 
+    /* Tor's RESOLVE extension (command 0xF0), since 3.2.0 */
+    abstract boolean isResolveRequest();
+
+    /* Answer RESOLVE with this address (4 or 16 bytes); false if the version cannot carry it */
+    abstract boolean sendResolved(byte[] address) throws SocksRequestException;
+
+    /* Answer RESOLVE: the name does not exist */
+    void sendNotFound() throws SocksRequestException {
+        sendError(false);
+    }
+
     /**
      * The stream isolation key of this request: streams with different
      * keys never share a circuit (Tor's IsolateSOCKSAuth, on by default).

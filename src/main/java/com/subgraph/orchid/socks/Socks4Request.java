@@ -19,6 +19,22 @@ public class Socks4Request extends SocksRequest {
 		return command == SOCKS_COMMAND_CONNECT;
 	}
 
+	boolean isResolveRequest() {
+		return command == SOCKS_COMMAND_RESOLV;
+	}
+
+	/* SOCKS 4a: the address in DSTIP, so IPv4 only */
+	boolean sendResolved(byte[] address) throws SocksRequestException {
+		if(address.length != 4) {
+			return false;
+		}
+		final byte[] response = new byte[8];
+		response[1] = (byte) SOCKS_STATUS_SUCCESS;
+		System.arraycopy(address, 0, response, 4, 4);
+		socketWrite(response);
+		return true;
+	}
+
 	public int getCommandCode() {
 		return command;
 	}
