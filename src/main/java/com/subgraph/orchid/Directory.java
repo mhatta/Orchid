@@ -86,4 +86,15 @@ public interface Directory {
 	default com.subgraph.orchid.geoip.CountryCodeService getCountryCodeService() {
 		return com.subgraph.orchid.geoip.CountryCodeService.getInstance();
 	}
+
+	/**
+	 * Wait for the threads of this component to end after it was stopped
+	 * or closed.  The default implementation returns true at once.
+	 *
+	 * @return false if some were still running at the timeout
+	 * @since 3.2.0
+	 */
+	default boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+		return true;
+	}
 }

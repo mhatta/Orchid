@@ -170,6 +170,13 @@ public class DirectoryImpl implements Directory {
         microdescriptorCache.shutdown();
     }
 
+    @Override
+    public boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        final long deadline = System.currentTimeMillis() + timeoutMillis;
+        return basicDescriptorCache.awaitTermination(timeoutMillis)
+                & microdescriptorCache.awaitTermination(Math.max(0, deadline - System.currentTimeMillis()));
+    }
+
     private long last = 0;
     private void logElapsed() {
         final long now = System.currentTimeMillis();

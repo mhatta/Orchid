@@ -6,7 +6,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 
 import com.subgraph.orchid.Threading;
 import com.subgraph.orchid.data.IPv4Address;
@@ -32,7 +32,9 @@ public class Dashboard implements DashboardRenderable, DashboardRenderer {
     @GuardedBy("this") private boolean isListening;
 
     private final List<DashboardRenderable> renderables;
-    private final Executor executor;
+    private final ExecutorService executor;
+    /* The sockets of the connections being served, closed by stop() */
+    private final java.util.Set<Socket> connections = java.util.Collections.synchronizedSet(new java.util.HashSet<Socket>());
 
     public Dashboard() {
         renderables = new CopyOnWriteArrayList<DashboardRenderable>();
@@ -148,6 +150,35 @@ public class Dashboard implements DashboardRenderable, DashboardRenderer {
         isListening = false;
     }
 
+    /**
+     * Stop listening, close the connections being served and stop the
+     * threads.  The dashboard cannot listen again.
+     *
+     * @since 3.2.0
+     */
+    public void stop() {
+        stopListening();
+        synchronized (connections) {
+            for(Socket s: connections) {
+                closeQuietly(s);
+            }
+        }
+        executor.shutdownNow();
+    }
+
+    /** Wait for the threads to end after {@link #stop()}. @since 3.2.0 */
+    public boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        return executor.awaitTermination(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    void connectionOpened(Socket s) {
+        connections.add(s);
+    }
+
+    void connectionClosed(Socket s) {
+        connections.remove(s);
+    }
+
     public synchronized boolean isListening() {
         return isListening;
     }
@@ -184,6 +215,12 @@ public class Dashboard implements DashboardRenderable, DashboardRenderer {
         for(DashboardRenderable dr: renderables) {
             dr.dashboardRender(this, writer, fs);
         }
+    }
+
+    private static void closeQuietly(Socket s) {
+        try {
+            s.close();
+        } catch (IOException e) { }
     }
 
     private void closeQuietly(ServerSocket s) {

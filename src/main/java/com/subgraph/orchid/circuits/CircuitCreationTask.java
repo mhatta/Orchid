@@ -5,6 +5,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.subgraph.orchid.Circuit;
@@ -34,7 +36,7 @@ public class CircuitCreationTask implements Runnable {
     private final CircuitManagerImpl circuitManager;
     private final TorInitializationTracker initializationTracker;
     private final CircuitPathChooser pathChooser;
-    private final Executor executor;
+    private final ExecutorService executor;
     private final CircuitBuildHandler buildHandler;
     private final CircuitBuildHandler internalBuildHandler;
     // To avoid obnoxiously printing a warning every second
@@ -56,6 +58,15 @@ public class CircuitCreationTask implements Runnable {
         this.internalBuildHandler = createInternalCircuitBuildHandler();
         this.predictor = new CircuitPredictor();
         this.lastNewCircuit = new AtomicLong();
+    }
+
+    /* TorClient#stop(): builds in progress are interrupted */
+    void stop() {
+        executor.shutdownNow();
+    }
+
+    boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        return executor.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
     }
 
     CircuitPredictor getCircuitPredictor() {

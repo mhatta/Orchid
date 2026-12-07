@@ -300,6 +300,8 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		} finally {
 			lock.unlock();
 		}
+		circuitCreationTask.stop();
+		hiddenServiceManager.stop();
 
 		if (killCircuits) {
 			ArrayList<CircuitImpl> circuits;
@@ -310,6 +312,14 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 				c.destroyCircuit();
 			}
 		}
+	}
+
+	@Override
+	public boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+		final long deadline = System.currentTimeMillis() + timeoutMillis;
+		return scheduledExecutor.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)
+				& circuitCreationTask.awaitTermination(Math.max(0, deadline - System.currentTimeMillis()))
+				& hiddenServiceManager.awaitStop(Math.max(0, deadline - System.currentTimeMillis()));
 	}
 
 	public ExitCircuit createNewExitCircuit(Router exitRouter) {

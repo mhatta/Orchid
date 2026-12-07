@@ -56,7 +56,7 @@ public class DirectoryDownloaderImpl implements DirectoryDownloader {
 
         downloadTask = new DirectoryDownloadTask(config, directory, this);
         downloadTask.setDormant(isDormant);
-        downloadTaskThread = new Thread(downloadTask);
+        downloadTaskThread = new Thread(downloadTask, "Orchid directory downloader");
         downloadTaskThread.start();
         isStarted = true;
     }
@@ -93,6 +93,23 @@ public class DirectoryDownloaderImpl implements DirectoryDownloader {
         }
         downloadTask.stop();
         downloadTaskThread.interrupt();
+        isStopped = true;
+    }
+
+    @Override
+    public boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        final DirectoryDownloadTask task;
+        final Thread thread;
+        synchronized (this) {
+            task = downloadTask;
+            thread = downloadTaskThread;
+        }
+        if(task == null) {
+            return true;
+        }
+        final long deadline = System.currentTimeMillis() + timeoutMillis;
+        thread.join(Math.max(1, timeoutMillis));
+        return !thread.isAlive() & task.awaitTermination(Math.max(0, deadline - System.currentTimeMillis()));
     }
 
     @Override

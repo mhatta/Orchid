@@ -26,7 +26,7 @@ import com.subgraph.orchid.sockets.OrchidSocketFactory;
  * This class is the main entry-point for running a Tor proxy
  * or client.
  */
-public class TorClient {
+public class TorClient implements AutoCloseable {
     private static final Logger logger = Logger.getInstance(TorClient.class);
 
     private final TorConfig config;
@@ -78,11 +78,11 @@ public class TorClient {
      * Start running the Tor client service.
      */
     public synchronized void start() {
-            if(isStarted) {
-                    return;
-            }
             if(isStopped) {
                     throw new IllegalStateException("Cannot restart a TorClient instance.  Create a new instance instead.");
+            }
+            if(isStarted) {
+                    return;
             }
             logger.info("Starting Orchid (version: "+ Tor.getFullVersion() +")");
             verifyUnlimitedStrengthPolicyInstalled();
@@ -98,15 +98,25 @@ public class TorClient {
             isStarted = true;
     }
 
+    /** How long {@link #close()} waits for the threads to end. */
+    static final long CLOSE_WAIT_MS = 10 * 1000;
+
+    /**
+     * Stop the client: close the SOCKS and HTTP ports, the circuits and the
+     * connections to relays, and stop every thread of the client (since
+     * 3.2.0 the threads that build circuits, open onion service circuits
+     * and serve the dashboard as well).  Streams in use fail.  It returns
+     * without waiting for the threads: see {@link #awaitTermination(long,
+     * TimeUnit)} and {@link #close()}.  A stopped client cannot be started
+     * again.  Nothing happens if the client was not started or is stopped.
+     */
     public synchronized void stop() {
         if(!isStarted || isStopped) {
             return;
         }
         try {
             socksListener.stop();
-            if(dashboard.isListening()) {
-                dashboard.stopListening();
-            }
+            dashboard.stop();
             directoryDownloader.stop();
             circuitManager.stopBuildingCircuits(true);
             directory.close();
@@ -115,6 +125,68 @@ public class TorClient {
             logger.warn("Unexpected exception while shutting down TorClient instance.", e);
         } finally {
             isStopped = true;
+        }
+    }
+
+    /**
+     * Wait for the threads of a stopped client to end.
+     *
+     * <p>Two kinds of thread may outlive it: those reading from connections
+     * to relays, which end as their sockets close, and the threads that
+     * look up the names of WebTunnel bridges, which are shared by every
+     * client and end 30 seconds after their last lookup.  Neither keeps the
+     * JVM from exiting.</p>
+     *
+     * @return true if the threads ended, false at the timeout or if the
+     *     client was not stopped
+     * @since 3.2.0
+     */
+    public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+        synchronized (this) {
+            if(!isStopped) {
+                return false;
+            }
+            if(!isStarted) {
+                return true;
+            }
+        }
+        final long deadline = System.currentTimeMillis() + unit.toMillis(timeout);
+        boolean ended = socksListener.awaitTermination(remaining(deadline));
+        ended &= dashboard.awaitTermination(remaining(deadline));
+        ended &= directoryDownloader.awaitTermination(remaining(deadline));
+        ended &= circuitManager.awaitTermination(remaining(deadline));
+        ended &= directory.awaitTermination(remaining(deadline));
+        ended &= connectionCache.awaitTermination(remaining(deadline));
+        return ended;
+    }
+
+    private static long remaining(long deadline) {
+        return Math.max(0, deadline - System.currentTimeMillis());
+    }
+
+    /**
+     * {@link #stop()} the client and wait up to 10 seconds for its threads
+     * to end, for try-with-resources.  A client that was never started
+     * cannot be started after this.  If the thread is interrupted while
+     * waiting, close() returns with the interrupt status set.
+     *
+     * @since 3.2.0
+     */
+    @Override
+    public void close() {
+        synchronized (this) {
+            if(!isStarted) {
+                isStopped = true;
+                return;
+            }
+        }
+        stop();
+        try {
+            if(!awaitTermination(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                logger.debug("Some threads of the client were still running when close() returned");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

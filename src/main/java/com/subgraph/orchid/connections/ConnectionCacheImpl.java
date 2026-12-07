@@ -152,6 +152,11 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
         scheduledExecutor.shutdownNow();
     }
 
+    @Override
+    public boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        return scheduledExecutor.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS);
+    }
+
     /**
      * Close every connection to a relay, including those still being
      * opened, and keep the cache open.  Circuits on the closed connections

@@ -197,4 +197,15 @@ public interface CircuitManager {
 	ExitCircuit openExitCircuitTo(List<Router> path) throws OpenFailedException;
 	InternalCircuit openInternalCircuitTo(List<Router> path) throws OpenFailedException;
 	DirectoryCircuit openDirectoryCircuitTo(List<Router> path) throws OpenFailedException;
+
+	/**
+	 * Wait for the threads of this component to end after it was stopped
+	 * or closed.  The default implementation returns true at once.
+	 *
+	 * @return false if some were still running at the timeout
+	 * @since 3.2.0
+	 */
+	default boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+		return true;
+	}
 }

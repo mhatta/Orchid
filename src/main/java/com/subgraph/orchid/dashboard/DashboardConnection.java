@@ -7,7 +7,6 @@ import java.io.Writer;
 import java.net.Socket;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public class DashboardConnection implements Runnable {
@@ -21,11 +20,12 @@ public class DashboardConnection implements Runnable {
 	public DashboardConnection(Dashboard dashboard, Socket socket) {
 		this.dashboard = dashboard;
 		this.socket = socket;
-		this.refreshExecutor = new ScheduledThreadPoolExecutor(1);
+		this.refreshExecutor = com.subgraph.orchid.Threading.newScheduledPool("Dashboard refresh");
 	}
 
 	public void run() {
 		ScheduledFuture<?> handle = null;
+		dashboard.connectionOpened(socket);
 		try {
 			final PrintWriter writer = new PrintWriter(socket.getOutputStream());
 			handle = refreshExecutor.scheduleAtFixedRate(createRefreshRunnable(writer), 0, REFRESH_INTERVAL, TimeUnit.MILLISECONDS);
@@ -37,6 +37,8 @@ public class DashboardConnection implements Runnable {
 				handle.cancel(true);
 			}
 			refreshExecutor.shutdown();
+			dashboard.connectionClosed(socket);
+			closeQuietly(socket);
 		}
 	}
 

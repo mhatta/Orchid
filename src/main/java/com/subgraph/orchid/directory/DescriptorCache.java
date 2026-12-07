@@ -55,6 +55,10 @@ public abstract class DescriptorCache <T extends Descriptor> {
         reloadCache();
     }
 
+    boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        return rebuildExecutor.awaitTermination(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
     public void shutdown() {
         rebuildExecutor.shutdownNow();
     }

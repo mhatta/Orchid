@@ -194,6 +194,13 @@ public class SocksPortListenerImpl implements SocksPortListener {
         }
     }
 
+    @Override
+    public boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+        final long deadline = System.currentTimeMillis() + timeoutMillis;
+        return executor.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)
+                & handshakeWatchdog.awaitTermination(Math.max(0, deadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+    }
+
     private void startListening(int port, boolean httpTunnel) throws IOException {
         final AcceptTask task = new AcceptTask(port, httpTunnel);
         acceptThreads.put(port, task);

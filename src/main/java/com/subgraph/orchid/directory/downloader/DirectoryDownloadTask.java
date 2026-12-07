@@ -115,6 +115,10 @@ public class DirectoryDownloadTask implements Runnable {
             isStopped = true;
     }
 
+    boolean awaitTermination(long timeoutMillis) throws InterruptedException {
+            return executor.awaitTermination(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
     public void run() {
             directory.loadFromStore();
             directory.waitUntilLoaded();
