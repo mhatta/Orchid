@@ -9,6 +9,15 @@ import com.subgraph.orchid.logging.Logger;
 import java.util.List;
 import javax.net.ssl.SSLContext;
 
+/**
+ * @deprecated since 3.2.0, to be removed in 4.0.  This small HTTP client
+ * decodes bodies one byte per character (UTF-8 text is garbled), speaks
+ * HTTP/1.0 without redirects, gzip or chunked bodies, reads whole bodies
+ * into memory and hides errors.  Use an HTTP client of your choice (OkHttp,
+ * for one) over {@link com.subgraph.orchid.TorClient#getSocketFactory(String)},
+ * with names resolved by the exit (see the README).
+ */
+@Deprecated
 public abstract class TorRequest {
     private static final Logger logger = Logger.getInstance(TorRequest.class);
     protected final String url;
@@ -44,13 +53,24 @@ public abstract class TorRequest {
         request.executeRequest();
         response = HttpResponse.getInstance(request);
         int currentRetryAttempts = 0;
-        while(currentRetryAttempts<maxRetryAttempts && response.getStatusLine().getStatusCode()>399){
+        while(currentRetryAttempts<maxRetryAttempts && isRetryable(response.getStatusLine().getStatusCode())){
             request.executeRequest();
             response = HttpResponse.getInstance(request);
             currentRetryAttempts++;
         }
     }
     
+    /*
+     * Whether a response with this status is worth sending the request again
+     * for.  Before 3.2.0 every status from 400 on was, POST included: a
+     * request refused (4xx) was sent 4 times, and so was a form whose
+     * server failed (5xx) after acting on it.  Now only GET is sent again,
+     * and only after a server error (5xx).
+     */
+    protected boolean isRetryable(int statusCode) {
+        return false;
+    }
+
     public HttpResponse getResponse(){
         return this.response;
     }

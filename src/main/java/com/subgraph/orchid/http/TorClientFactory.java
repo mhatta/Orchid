@@ -21,6 +21,15 @@ import com.subgraph.orchid.directory.parsing.DocumentFieldParser;
 import com.subgraph.orchid.directory.parsing.DocumentParsingHandler;
 import com.subgraph.orchid.logging.Logger;
 
+/**
+ * @deprecated since 3.2.0, to be removed in 4.0.  This small HTTP client
+ * decodes bodies one byte per character (UTF-8 text is garbled), speaks
+ * HTTP/1.0 without redirects, gzip or chunked bodies, reads whole bodies
+ * into memory and hides errors.  Use an HTTP client of your choice (OkHttp,
+ * for one) over {@link com.subgraph.orchid.TorClient#getSocketFactory(String)},
+ * with names resolved by the exit (see the README).
+ */
+@Deprecated
 public class TorClientFactory {
     private static final Logger logger = Logger.getInstance(TorClientFactory.class);
     private static final int PROXY_PORT = 9150;
