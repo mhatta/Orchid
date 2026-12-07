@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
+import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -35,11 +36,297 @@ import com.subgraph.orchid.TorConfig.AutoBoolValue;
  * described in the returned list, so that the application can log it;
  * the other options are still applied.
  *
+ * <p>Since 3.2.0 a configuration can be written back
+ * ({@link #toProperties(TorConfig, boolean)},
+ * {@link #writeTorrc(TorConfig, Writer, boolean)}) in the form these
+ * methods read, and {@link #getOptions()} describes each option, with its
+ * default, for a settings page.</p>
+ *
  * @since 2.11.0
  */
 public final class TorConfigProperties {
 
     private TorConfigProperties() {
+    }
+
+    /**
+     * An option that {@link TorConfigProperties} reads and writes.
+     *
+     * @since 3.2.0
+     */
+    public static final class Option {
+        private final String name;
+        private final String description;
+        private final Getter getter;
+        private final boolean secret;
+
+        private Option(String name, String description, Getter getter, boolean secret) {
+            this.name = name;
+            this.description = description;
+            this.getter = getter;
+            this.secret = secret;
+        }
+
+        /** The name as Tor writes it ("CircuitBuildTimeout"). */
+        public String getName() {
+            return name;
+        }
+
+        /** The name in a properties file ("circuitBuildTimeout"). */
+        public String getPropertyName() {
+            if(name.startsWith("IPv6")) {
+                return "ipv6"+ name.substring(4);
+            }
+            return Character.toLowerCase(name.charAt(0)) + name.substring(1);
+        }
+
+        /** A one-sentence description, in English. */
+        public String getDescription() {
+            return description;
+        }
+
+        /**
+         * Whether the value is a secret (bridge lines, the SOCKS password):
+         * show it masked, and keep it out of logs.
+         */
+        public boolean isSecret() {
+            return secret;
+        }
+
+        /**
+         * The value in <code>config</code>, as {@link TorConfigProperties#apply}
+         * reads it; "" for none.  "Bridge" gives its lines separated by new
+         * lines.
+         */
+        public String getValue(TorConfig config) {
+            final String v = getter.get(config);
+            return (v == null) ? "" : v;
+        }
+
+        /** The value in a new configuration; "" for none. */
+        public String getDefaultValue() {
+            return getValue(DEFAULTS);
+        }
+
+        /** Whether <code>config</code> has the default value. */
+        public boolean isDefault(TorConfig config) {
+            return getValue(config).equals(getDefaultValue());
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private interface Getter {
+        String get(TorConfig c);
+    }
+
+    private static final TorConfig DEFAULTS = new TorConfigImpl();
+
+    private static final List<Option> OPTIONS = Collections.unmodifiableList(java.util.Arrays.asList(
+        option("UseBridges", "Connect to the Tor network through the bridges below instead of public entry guards.",
+                c -> bool(c.getUseBridges())),
+        secret("Bridge", "Bridge lines: [transport] address:port [fingerprint] [key=value ...], one per line.",
+                c -> bridges(c)),
+        option("DataDirectory", "Where Orchid keeps its entry guards and directory caches; it must be writable.",
+                c -> (c.getDataDirectory() == null) ? null : c.getDataDirectory().getPath()),
+        option("GeoipFile", "A geoip database (Tor's format) for this client, for {cc} in node filters; empty for the shared one.",
+                c -> (c.getGeoipFile() == null) ? null : c.getGeoipFile().getPath()),
+        option("SocksListenAddress", "The address the SOCKS and HTTP ports listen on.",
+                c -> c.getSocksListenAddress()),
+        secret("SocksPassword", "A password SOCKS 5 and HTTP clients must give; empty for none.",
+                c -> c.getSocksPassword()),
+        option("SocksTimeout", "How long a SOCKS or HTTP request may wait for its stream to open.",
+                c -> interval(c.getSocksTimeout())),
+        option("SafeSocks", "Refuse SOCKS requests that give an address instead of a host name.",
+                c -> bool(c.getSafeSocks())),
+        option("WarnUnsafeSocks", "Log a warning for SOCKS requests that give an address instead of a host name.",
+                c -> bool(c.getWarnUnsafeSocks())),
+        option("IsolateDestAddr", "Use separate circuits for different destination hosts.",
+                c -> bool(c.getIsolateDestAddr())),
+        option("SafeLogging", "Keep addresses, host names and relays out of the logs.",
+                c -> bool(c.getSafeLogging())),
+        option("CircuitBuildTimeout", "How long a circuit may take to build before it is given up.",
+                c -> interval(c.getCircuitBuildTimeout())),
+        option("CircuitStreamTimeout", "How long a stream may take to open on a circuit before another circuit is tried.",
+                c -> interval(c.getCircuitStreamTimeout())),
+        option("CircuitIdleTimeout", "How long a circuit built in advance may stay unused before it is closed.",
+                c -> interval(c.getCircuitIdleTimeout())),
+        option("MaxCircuitDirtiness", "How long a circuit is used for new streams after its first one.",
+                c -> interval(c.getMaxCircuitDirtiness())),
+        option("NewCircuitPeriod", "How often to consider building a new circuit.",
+                c -> interval(c.getNewCircuitPeriod())),
+        option("MaxClientCircuitsPending", "How many circuits may be building at once.",
+                c -> Integer.toString(c.getMaxClientCircuitsPending())),
+        option("LongLivedPorts", "Ports whose streams last long, and get circuits of stable relays.",
+                c -> join(c.getLongLivedPorts())),
+        option("UseEntryGuards", "Use a few long-term entry guards as the first hop (do not turn off).",
+                c -> bool(c.getUseEntryGuards())),
+        option("NumEntryGuards", "Unused: the number of primary guards comes from the consensus.",
+                c -> Integer.toString(c.getNumEntryGuards())),
+        option("EntryNodes", "Relays to use as the first hop: fingerprints, nicknames or {country codes}.",
+                c -> join(c.getEntryNodes())),
+        option("ExitNodes", "Relays to use as exits: fingerprints, nicknames or {country codes}.",
+                c -> join(c.getExitNodes())),
+        option("ExcludeNodes", "Relays never to use: fingerprints, nicknames or {country codes}.",
+                c -> join(c.getExcludeNodes())),
+        option("ExcludeExitNodes", "Relays never to use as exits: fingerprints, nicknames or {country codes}.",
+                c -> join(c.getExcludeExitNodes())),
+        option("StrictNodes", "Never use excluded relays, even when nothing else works.",
+                c -> bool(c.getStrictNodes())),
+        option("FascistFirewall", "Connect only to relays on the ports of FirewallPorts.",
+                c -> bool(c.getFascistFirewall())),
+        option("FirewallPorts", "The ports a firewall lets out, for FascistFirewall.",
+                c -> join(c.getFirewallPorts())),
+        option("ClientRejectInternalAddresses", "Refuse streams to local and private addresses.",
+                c -> bool(c.getClientRejectInternalAddress())),
+        option("EnforceDistinctSubnets", "Never put two relays of the same IPv4 /16 in a circuit (turn off only for a test network).",
+                c -> bool(c.getEnforceDistinctSubnets())),
+        option("IPv6Traffic", "Let exits connect to IPv6 addresses, and allow IPv6 destinations.",
+                c -> bool(c.getIPv6Traffic())),
+        option("DormantClientTimeout", "How long without use before Orchid becomes dormant.",
+                c -> interval(c.getDormantClientTimeout())),
+        option("DormantTimeoutEnabled", "Become dormant after DormantClientTimeout without use.",
+                c -> bool(c.getDormantTimeoutEnabled())),
+        option("DormantTimeoutDisabledByIdleStreams", "Open but idle streams keep Orchid from becoming dormant.",
+                c -> bool(c.getDormantTimeoutDisabledByIdleStreams())),
+        option("ConnectionPadding", "Pad connections to relays, as Tor does, against traffic analysis.",
+                c -> bool(c.getConnectionPadding())),
+        option("CircuitPadding", "Use the circuit padding the consensus asks for.",
+                c -> bool(c.getCircuitPadding())),
+        option("CongestionControl", "Use congestion control (proposal 324) with exits that support it.",
+                c -> bool(c.getCongestionControl())),
+        option("CounterGaloisOnion", "Use Counter Galois Onion relay encryption with relays that support it.",
+                c -> bool(c.getCounterGaloisOnion())),
+        option("RequireClientProtocols", "Refuse to run when the consensus requires protocols Orchid lacks.",
+                c -> bool(c.getRequireClientProtocols())),
+        option("MaxUnreadBytes", "How many bytes of a stream may wait unread before the stream is closed.",
+                c -> Long.toString(c.getMaxUnreadBytes())),
+        option("UseMicrodescriptors", "Download microdescriptors rather than full descriptors (auto, 1 or 0).",
+                c -> autoBool(c.getUseMicrodescriptors())),
+        option("UseNTorHandshake", "Use the ntor handshake (auto, 1 or 0).",
+                c -> autoBool(c.getUseNTorHandshake()))
+    ));
+
+    private static Option option(String name, String description, Getter getter) {
+        return new Option(name, description, getter, false);
+    }
+
+    private static Option secret(String name, String description, Getter getter) {
+        return new Option(name, description, getter, true);
+    }
+
+    /**
+     * The options that are read and written, in the order
+     * {@link #writeTorrc(TorConfig, Writer, boolean)} writes them.
+     *
+     * @since 3.2.0
+     */
+    public static List<Option> getOptions() {
+        return OPTIONS;
+    }
+
+    /**
+     * The configuration as properties that {@link #apply(TorConfig, Properties)}
+     * reads back: one property per option, named as in a properties file
+     * ("circuitBuildTimeout"), and "bridge.1", "bridge.2", ... for the
+     * bridges.  With <code>all</code> false, only the options that differ
+     * from their defaults.  The properties hold the secrets of the
+     * configuration (bridges, the SOCKS password).
+     *
+     * @since 3.2.0
+     */
+    public static Properties toProperties(TorConfig config, boolean all) {
+        final Properties p = new Properties();
+        for(Option o: OPTIONS) {
+            if(!all && o.isDefault(config)) {
+                continue;
+            }
+            if(o.getName().equals("Bridge")) {
+                int n = 1;
+                for(TorConfigBridgeLine b: config.getBridges()) {
+                    p.setProperty("bridge."+ n++, b.toLine());
+                }
+            } else {
+                p.setProperty(o.getPropertyName(), o.getValue(config));
+            }
+        }
+        return p;
+    }
+
+    /**
+     * Write the configuration as a torrc-like file that
+     * {@link #applyTorrc(TorConfig, Reader)} reads back: each option after
+     * its description as a comment, and one "Bridge" line per bridge.  With
+     * <code>all</code> false, only the options that differ from their
+     * defaults.  The file holds the secrets of the configuration.
+     *
+     * @since 3.2.0
+     */
+    public static void writeTorrc(TorConfig config, Writer out, boolean all) throws IOException {
+        for(Option o: OPTIONS) {
+            if(!all && o.isDefault(config)) {
+                continue;
+            }
+            out.write("# "+ o.getDescription() +"\n");
+            if(o.getName().equals("Bridge")) {
+                for(TorConfigBridgeLine b: config.getBridges()) {
+                    out.write("Bridge "+ b.toLine() +"\n");
+                }
+            } else {
+                final String v = o.getValue(config);
+                out.write(v.isEmpty() ? "#"+ o.getName() +"\n" : o.getName() +" "+ v +"\n");
+            }
+            out.write("\n");
+        }
+        out.flush();
+    }
+
+    private static String bool(boolean b) {
+        return b ? "1" : "0";
+    }
+
+    private static String autoBool(AutoBoolValue v) {
+        return (v == AutoBoolValue.AUTO) ? "auto" : (v == AutoBoolValue.TRUE) ? "1" : "0";
+    }
+
+    /* An interval as millis() reads it: in the largest unit that divides it */
+    static String interval(long ms) {
+        if(ms != 0 && ms % (3600 * 1000) == 0) {
+            return (ms / (3600 * 1000)) +" hours";
+        } else if(ms != 0 && ms % 60000 == 0) {
+            return (ms / 60000) +" minutes";
+        } else if(ms % 1000 == 0) {
+            return (ms / 1000) +" seconds";
+        }
+        return ms +" msec";
+    }
+
+    private static String join(List<?> list) {
+        if(list == null) {
+            return null;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for(Object o: list) {
+            if(sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(o);
+        }
+        return sb.toString();
+    }
+
+    private static String bridges(TorConfig c) {
+        final StringBuilder sb = new StringBuilder();
+        for(TorConfigBridgeLine b: c.getBridges()) {
+            if(sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(b.toLine());
+        }
+        return sb.toString();
     }
 
     /** Apply properties; returns the problems found, empty if none. */
@@ -251,7 +538,7 @@ public final class TorConfigProperties {
             c.setSocksPassword(v.isEmpty() ? null : v);
             return true;
         case "datadirectory":
-            c.setDataDirectory(new File(v));
+            c.setDataDirectory(v.isEmpty() ? null : new File(v));
             return true;
         case "handshakev2enabled":
         case "handshakev3enabled":

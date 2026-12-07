@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.StringReader;
+import java.io.StringWriter;
+import java.io.File;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -90,5 +92,77 @@ public class TorConfigPropertiesTest {
 		final List<String> problems = TorConfigProperties.apply(c, p);
 		assertEquals(1, c.getBridges().size());
 		assertEquals(Arrays.asList("bad value for bridge.2"), problems);
+	}
+
+	/* Written back (3.2.0): what is written reads back as the same configuration. */
+	private static TorConfigImpl changed() {
+		final TorConfigImpl c = new TorConfigImpl();
+		c.setUseBridges(true);
+		c.addBridge("obfs4 192.0.2.3:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=abc iat-mode=0");
+		c.addBridge("webtunnel [2001:db8::5]:443 0123456789ABCDEF0123456789ABCDEF01234567 url=https://example.com/x");
+		c.setCircuitBuildTimeout(90, TimeUnit.SECONDS);
+		c.setCircuitIdleTimeout(2, TimeUnit.HOURS);
+		c.setSocksTimeout(1500);
+		c.setExcludeNodes(Arrays.asList("{ru}", "{by}"));
+		c.setLongLivedPorts(Arrays.asList(22, 6667));
+		c.setIPv6Traffic(false);
+		c.setGeoipFile(new File("/tmp/geoip"));
+		c.setUseMicrodescriptors(AutoBoolValue.FALSE);
+		c.setSocksPassword("secret");
+		return c;
+	}
+
+	@Test
+	public void testPropertiesRoundTrip() {
+		final TorConfigImpl c = changed();
+		final Properties p = TorConfigProperties.toProperties(c, false);
+		assertEquals("90 seconds", p.getProperty("circuitBuildTimeout"));
+		assertEquals("2 hours", p.getProperty("circuitIdleTimeout"));
+		assertEquals("1500 msec", p.getProperty("socksTimeout"));
+		assertEquals("0", p.getProperty("ipv6Traffic"));
+		assertEquals("obfs4 192.0.2.3:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=abc iat-mode=0", p.getProperty("bridge.1"));
+		assertEquals("webtunnel [2001:db8:0:0:0:0:0:5]:443 0123456789ABCDEF0123456789ABCDEF01234567 url=https://example.com/x", p.getProperty("bridge.2"));
+		assertFalse("defaults are left out", p.containsKey("safeLogging"));
+
+		final TorConfigImpl back = new TorConfigImpl();
+		assertEquals(Arrays.asList(), TorConfigProperties.apply(back, p));
+		assertEquals(p, TorConfigProperties.toProperties(back, false));
+		assertEquals(TorConfigProperties.toProperties(c, true), TorConfigProperties.toProperties(back, true));
+		assertEquals(TorConfigProperties.toProperties(new TorConfigImpl(), false), new Properties());
+	}
+
+	@Test
+	public void testTorrcRoundTrip() throws Exception {
+		final TorConfigImpl c = changed();
+		final StringWriter w = new StringWriter();
+		TorConfigProperties.writeTorrc(c, w, true);
+		assertTrue(w.toString(), w.toString().contains("\nCircuitBuildTimeout 90 seconds\n"));
+		assertTrue(w.toString().contains("# How long a circuit may take to build before it is given up.\n"));
+		final TorConfigImpl back = new TorConfigImpl();
+		assertEquals(Arrays.asList(), TorConfigProperties.applyTorrc(back, new StringReader(w.toString())));
+		assertEquals(TorConfigProperties.toProperties(c, true), TorConfigProperties.toProperties(back, true));
+	}
+
+	@Test
+	public void testOptionsDescribeThemselves() {
+		for(TorConfigProperties.Option o: TorConfigProperties.getOptions()) {
+			assertFalse(o.getName(), o.getDescription().isEmpty());
+			assertTrue(o.getName(), o.isDefault(new TorConfigImpl()));
+		}
+		final TorConfigProperties.Option timeout = option("CircuitBuildTimeout");
+		assertEquals("circuitBuildTimeout", timeout.getPropertyName());
+		assertFalse(timeout.isSecret());
+		assertTrue(option("SocksPassword").isSecret());
+		assertTrue(option("Bridge").isSecret());
+		assertEquals("1", option("SafeLogging").getDefaultValue());
+	}
+
+	private static TorConfigProperties.Option option(String name) {
+		for(TorConfigProperties.Option o: TorConfigProperties.getOptions()) {
+			if(o.getName().equals(name)) {
+				return o;
+			}
+		}
+		throw new AssertionError(name);
 	}
 }

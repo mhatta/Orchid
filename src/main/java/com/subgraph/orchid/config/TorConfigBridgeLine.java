@@ -180,6 +180,40 @@ public class TorConfigBridgeLine {
 	}
 
 	/** The pluggable transport, in lower case, or null for a plain bridge. @since 2.11.0 */
+	/**
+	 * The bridge as a line that {@link #parse(String)} reads back:
+	 * <code>[transport] address:port [FINGERPRINT] [key=value ...]</code>,
+	 * without the word "Bridge".  For writing a configuration; the line
+	 * holds the bridge's secrets (its address, an obfs4 cert), so it is not
+	 * for logs.
+	 *
+	 * @since 3.2.0
+	 */
+	public String toLine() {
+		final StringBuilder sb = new StringBuilder();
+		if(transport != null) {
+			sb.append(transport).append(' ');
+		}
+		if(lineAddress instanceof Inet6Address) {
+			String host = lineAddress.getHostAddress();
+			final int zone = host.indexOf('%');
+			if(zone >= 0) {
+				host = host.substring(0, zone);
+			}
+			sb.append('[').append(host).append(']');
+		} else {
+			sb.append(address);
+		}
+		sb.append(':').append(port);
+		if(fingerprint != null) {
+			sb.append(' ').append(fingerprint.toString().toUpperCase(Locale.ROOT));
+		}
+		for(Map.Entry<String, String> e: arguments.entrySet()) {
+			sb.append(' ').append(e.getKey()).append('=').append(e.getValue());
+		}
+		return sb.toString();
+	}
+
 	public String getTransport() {
 		return transport;
 	}
