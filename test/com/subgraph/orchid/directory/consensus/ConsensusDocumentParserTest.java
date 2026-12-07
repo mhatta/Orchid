@@ -153,4 +153,15 @@ public class ConsensusDocumentParserTest {
 		assertTrue("parse failed: "+ result.getMessage(), result.isOkay());
 		assertEquals(-5, result.getDocument().getIntegerParameter("some-param", 0, -10, 10));
 	}
+
+	/* 3.2.0: test networks such as chutney publish empty version lists (Z7) */
+	@Test
+	public void testEmptyVersionLists() {
+		final String text = consensus("params cc_alg=2")
+				.replace("client-versions 0.4.8.17,0.4.8.18,0.4.9.3-alpha\n", "client-versions\n")
+				.replace("server-versions 0.4.8.17,0.4.8.18,0.4.9.3-alpha\n", "server-versions \n");
+		final BasicDocumentParsingResult<ConsensusDocument> result = parse(text);
+		assertTrue("parse failed: "+ result.getMessage(), result.isOkay());
+		assertEquals(1, result.getDocument().getRouterStatusEntries().size());
+	}
 }

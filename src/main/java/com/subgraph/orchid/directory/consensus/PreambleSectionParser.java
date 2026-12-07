@@ -1,6 +1,7 @@
 package com.subgraph.orchid.directory.consensus;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import com.subgraph.orchid.data.ProtocolVersions;
@@ -70,11 +71,11 @@ public class PreambleSectionParser extends ConsensusDocumentSectionParser {
 			break;
 			
 		case CLIENT_VERSIONS:
-			for(String version: parseVersions(fieldParser.parseString())) 
+			for(String version: parseVersions())
 				document.addClientVersion(version);
 			break;
 		case SERVER_VERSIONS:
-			for(String version: parseVersions(fieldParser.parseString()))
+			for(String version: parseVersions())
 				document.addServerVersion(version);
 			break;
 		case KNOWN_FLAGS:
@@ -142,8 +143,12 @@ public class PreambleSectionParser extends ConsensusDocumentSectionParser {
 		}
 	}
 
-	private List<String> parseVersions(String versions) {		
-		return Arrays.asList(versions.split(","));
+	/* The comma-separated list, which may be missing (an empty line) */
+	private List<String> parseVersions() {
+		if(fieldParser.argumentsRemaining() == 0) {
+			return Collections.emptyList();
+		}
+		return Arrays.asList(fieldParser.parseString().split(","));
 	}
 	
 	/*

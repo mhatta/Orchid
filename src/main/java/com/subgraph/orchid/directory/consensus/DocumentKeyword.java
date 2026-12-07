@@ -15,8 +15,9 @@ enum DocumentKeyword {
 	FRESH_UNTIL("fresh-until",  DocumentSection.PREAMBLE,2),
 	VALID_UNTIL("valid-until",  DocumentSection.PREAMBLE,2),
 	VOTING_DELAY("voting-delay",  DocumentSection.PREAMBLE,2),
-	CLIENT_VERSIONS("client-versions",  DocumentSection.PREAMBLE,1),
-	SERVER_VERSIONS("server-versions",  DocumentSection.PREAMBLE,1),
+	/* May be empty: test networks (chutney) publish none (3.2.0) */
+	CLIENT_VERSIONS("client-versions",  DocumentSection.PREAMBLE),
+	SERVER_VERSIONS("server-versions",  DocumentSection.PREAMBLE),
 	KNOWN_FLAGS("known-flags",  DocumentSection.PREAMBLE),
 	PARAMS("params",  DocumentSection.PREAMBLE),
 	RECOMMENDED_CLIENT_PROTOCOLS("recommended-client-protocols", DocumentSection.PREAMBLE),
