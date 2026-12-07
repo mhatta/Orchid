@@ -55,7 +55,15 @@ public interface TorConfig {
 	int getMaxClientCircuitsPending();
 	void setMaxClientCircuitsPending(int value);
 	
+	/**
+	 * Whether two relays in the same IPv4 /16 may not share a
+	 * circuit (true, the default, as in Tor).  Turn it off only for a test
+	 * network whose relays all run on one machine or subnet (chutney, say):
+	 * on the public network it lets an operator of one subnet hold both
+	 * ends of a circuit.
+	 */
 	boolean getEnforceDistinctSubnets();
+	/** See {@link #getEnforceDistinctSubnets()}. */
 	void setEnforceDistinctSubnets(boolean value);
 	
 	long getSocksTimeout();
