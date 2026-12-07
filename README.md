@@ -58,7 +58,7 @@ Tor Browser where that matters.
 | TLS ClientHello of the Java platform (JSSE, or Conscrypt on Android) | the network, censors, the guard |
 | No conflux | the exit |
 | No proof of work for onion services | onion services under attack |
-| IPv4 only | observers of guard choice |
+| Connections to relays over IPv4 only (exits can reach IPv6 destinations since 3.2.0) | observers of guard choice |
 
 ## How can Orchid be used?
 
@@ -191,7 +191,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:3.1.1'
+    implementation 'org.mhatta:orchid:3.2.0'
 }
 ```
 
@@ -199,7 +199,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>3.1.1</version>
+  <version>3.2.0</version>
 </dependency>
 ```
 
@@ -210,6 +210,11 @@ one if another dependency brings it in.  Gradle detects the conflict by
 itself; with Maven, add an `<exclusion>` for `org.bitcoinj:orchid`.
 
 The Orchid Tor client exposes a SocketFactory that can be used within a JVM application. The Android sample in [samples/android](samples/android) shows one way to use it, and [this Stack Overflow discussion](https://stackoverflow.com/questions/29171643/java-tor-lib-how-to-setup-orchid-tor-lib-with-java) has more examples.
+
+The `com.subgraph.orchid.http` package (`TorRequest`, `TorGetRequest`,
+`TorPostRequest`) is deprecated since 3.2.0: use an HTTP client of your
+choice with Orchid's socket factory.  Since 3.2.0 it no longer repeats a
+POST, nor a request that the server answered with a client error.
 
 ### Options from a file, bridge lines, timeouts
 
@@ -222,6 +227,13 @@ are returned as a list to log.
 ```java
 List<String> problems = TorConfigProperties.apply(client.getConfig(), properties);
 ```
+
+Since 3.2.0 a configuration can be written back in the same form,
+`TorConfigProperties.toProperties(config, false)` (only what differs from
+the defaults) or `writeTorrc(config, writer, true)`, and
+`TorConfigProperties.getOptions()` describes each option, with its name, a
+one-sentence description, its default, and whether it is a secret to mask
+(bridge lines, the SOCKS password), for a settings page.
 
 `TorConfig#addBridge(String)` takes a bridge line as BridgeDB gives it,
 transport and arguments included (see [Bridges](#bridges)).  The sockets of
@@ -237,6 +249,48 @@ than being retried for as long as the application waits.  Since 3.2.0
 streams to onion services keep to the timeout too, and a caller waiting for
 an onion service can be interrupted; a rendezvous circuit that opens after
 its caller gave up serves the next stream.
+
+### Name lookups and IPv6
+
+`TorClient#resolve(host, isolationKey, timeoutMillis)` (since 3.2.0) asks an
+exit relay for the addresses of a name (RELAY_RESOLVE), so that the name
+never reaches the local DNS, and the SOCKS port answers Tor's RESOLVE
+command (0xF0) the same way.  Address literals are answered without asking.
+
+Since 3.2.0 streams can go to IPv6 addresses (`"[2001:db8::1]"`, SOCKS 5
+addresses of type 4, `CONNECT [2001:db8::1]:443`) through exits whose IPv6
+policy allows the port, and Orchid tells such exits in BEGIN that it
+accepts IPv6, as Tor does with its default `IPv6Traffic`.
+`TorConfig#setIPv6Traffic(false)` turns both off.  Orchid itself still
+connects to relays over IPv4 only; on IPv6-only mobile networks, NAT64
+(464XLAT) carries those connections.
+
+### Stopping a client
+
+`TorClient#stop()` closes the ports, the circuits and the connections and
+stops every thread of the client; `awaitTermination(timeout, unit)` waits
+for the threads to end.  `TorClient` is `AutoCloseable` since 3.2.0:
+`close()` does both, waiting up to 10 seconds, for try-with-resources and
+for applications that start and stop clients repeatedly.  A stopped client
+cannot be started again; create a new one.
+
+### Logging
+
+Orchid logs to standard error by default since 3.2.0 (before, to standard
+output), so that a program that writes its results to standard output, such
+as an MCP server on stdio, is not disturbed.  `Logger.setHandler()` sends
+the log elsewhere; `ConsoleLogHandler.STDOUT` restores the old behaviour.
+
+### Circuits, relays and streams
+
+`TorClient#getCircuits()` and `getGuardInfo()` return snapshots for a
+circuit view: the path of each circuit as `RelayInfo` (fingerprint,
+nickname, country, and since 3.2.0 address and port, version, consensus
+bandwidth and flags), and since 3.2.0 its streams as `StreamInfo`
+(destination, age, bytes).  Relays and destinations tell who the user is
+and what the user visits: show them, but do not log them; the `toString()`
+of these classes leaves them out.
+
 
 ### Bridges
 
@@ -454,6 +508,8 @@ Node filters such as `ExcludeNodes` and `ExitNodes` can name countries (`{de}`, 
 or `{??}` for relays of unknown country).  Orchid looks up the country of a relay in Tor's
 `geoip` database, which it does not ship.  It uses the first of:
 
+* the file of the client's configuration, `TorConfig#setGeoipFile(File)`
+  (since 3.2.0; a router of I2P keeps its own in its data directory),
 * the file named by `-Dcom.subgraph.orchid.geoipFile=/path/to/geoip`,
 * `data/geoip` in the working directory (`tools/update-geoip.sh` downloads Tor's current one there),
 * the file installed with Tor: `/usr/share/tor/geoip` (on Debian and Ubuntu,
@@ -466,6 +522,14 @@ nothing.  `TorClient#start()` therefore refuses to start, with a `TorException`,
 `ExcludeNodes`, `ExcludeExitNodes`, `EntryNodes` or `ExitNodes` name a country and no
 database was found (`{??}` is allowed).  Tor makes the database from the [IPFire Location database](https://location.ipfire.org/)
 (CC BY-SA 4.0).
+
+## Testing against a Tor test network
+
+[doc/CHUTNEY.md](doc/CHUTNEY.md) runs Orchid as the client of a whole Tor
+network on one machine, made by chutney, as the CI does.  A test network
+needs its directory authorities
+(`ApplicationProperties.setTrustedDirectoryAuthorities()`) and, for its
+onion services, `TorConfig#setTestingTorNetwork(true)`.
 
 ## Directory information
 
