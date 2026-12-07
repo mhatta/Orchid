@@ -1,15 +1,20 @@
 package com.subgraph.orchid.directory.router;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.security.interfaces.RSAPublicKey;
 
 import javax.crypto.Cipher;
@@ -17,6 +22,8 @@ import javax.crypto.Cipher;
 import org.junit.Test;
 
 import com.subgraph.orchid.RouterDescriptor;
+import com.subgraph.orchid.crypto.Ed25519Certificate;
+import com.subgraph.orchid.crypto.Ed25519TestSigner;
 import com.subgraph.orchid.crypto.RSAKeyEncoder;
 import com.subgraph.orchid.directory.DocumentParserFactoryImpl;
 import com.subgraph.orchid.directory.parsing.BasicDocumentParsingResult;
@@ -25,7 +32,7 @@ import com.subgraph.orchid.encoders.Base64;
 /**
  * Router descriptors as relays publish them today (Desc=3-4): no TAP
  * onion key (proposal 350, "publish-dummy-tap-key 0") and a Happy Families
- * certificate ("family-cert", proposal 321).  Bridges are used through
+ * certificate ("family-cert", proposal 321), checked since 3.2.0.  Bridges are used through
  * such descriptors.  Orchid 3.1.0 claims Desc=3-4 on the strength of this.
  */
 public class RouterDescriptorNoTapTest {
@@ -42,6 +49,10 @@ public class RouterDescriptorNoTapTest {
 
 	/* A descriptor signed with a fresh identity key; the TAP key and the family lines as given */
 	private static String descriptor(boolean withTap, String extra) throws Exception {
+		return descriptor(withTap, extra, "3+qNS2/qyxdhUA+mLYq+Rz0Qrd/V1M4ZA4PcL6dzGeg");
+	}
+
+	private static String descriptor(boolean withTap, String extra, String masterKey) throws Exception {
 		final KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
 		g.initialize(1024);
 		final KeyPair identity = g.generateKeyPair();
@@ -53,7 +64,7 @@ public class RouterDescriptorNoTapTest {
 		}
 		final StringBuilder sb = new StringBuilder();
 		sb.append("router notap 192.0.2.10 9001 0 0\n");
-		sb.append("master-key-ed25519 3+qNS2/qyxdhUA+mLYq+Rz0Qrd/V1M4ZA4PcL6dzGeg\n");
+		sb.append("master-key-ed25519 "+ masterKey +"\n");
 		sb.append("platform Tor 0.4.9.12 on Linux\n");
 		sb.append("proto Cons=1-2 Desc=1-4 DirCache=2 FlowCtrl=1-2 HSDir=2 HSIntro=4-5 HSRend=1-2 Link=1-5 LinkAuth=1,3 Microdesc=1-3 Padding=2 Relay=1-6\n");
 		sb.append("published 2026-11-18 12:00:00\n");
@@ -97,12 +108,65 @@ public class RouterDescriptorNoTapTest {
 		assertTrue(d.getProtocols().supports("Relay", 6));
 	}
 
+	private static String noPad(byte[] data) {
+		String s = new String(Base64.encode(data), ASCII);
+		while(s.endsWith("=")) {
+			s = s.substring(0, s.length() - 1);
+		}
+		return s;
+	}
+
+	/* A family-cert: type 0x0C, certifying <code>identity</code>, signed by <code>family</code> */
+	private static String familyCert(Ed25519TestSigner family, byte[] identity, long expirationHours, int certType) {
+		final ByteArrayOutputStream out = new ByteArrayOutputStream();
+		out.write(1);
+		out.write(certType);
+		out.write((int) (expirationHours >> 24) & 0xFF);
+		out.write((int) (expirationHours >> 16) & 0xFF);
+		out.write((int) (expirationHours >> 8) & 0xFF);
+		out.write((int) expirationHours & 0xFF);
+		out.write(Ed25519Certificate.KEY_TYPE_ED25519);
+		out.write(identity, 0, 32);
+		out.write(1);
+		out.write(0); out.write(32);
+		out.write(Ed25519Certificate.EXT_TYPE_SIGNED_WITH_ED25519_KEY);
+		out.write(0);
+		out.write(family.publicKey, 0, 32);
+		final byte[] sig = family.sign(out.toByteArray());
+		out.write(sig, 0, sig.length);
+		return "family-cert\n"+ pem("FAMILY CERT", out.toByteArray());
+	}
+
+	private static final long FUTURE_HOURS = System.currentTimeMillis() / 3600000 + 24 * 30;
+
+	/* Since 3.2.0 family certificates are checked, and give the family IDs of the descriptor. */
 	@Test
-	public void testAFamilyCertificateIsAccepted() throws Exception {
-		final String familyCert = "family-cert\n-----BEGIN FAMILY CERT-----\n"
-				+ "AQwABvz+AY3cyRAYVfDI2pS7wrmc3ZJyBHSFRQ6xmBtMs5GtxOwkAQAgBADf6o1L\n"
-				+ "-----END FAMILY CERT-----\n";
-		final RouterDescriptor d = parse(descriptor(false, familyCert));
-		assertNull(d.getOnionKey());
+	public void testFamilyCertificatesAreChecked() throws Exception {
+		final SecureRandom rng = new SecureRandom();
+		final Ed25519TestSigner relay = Ed25519TestSigner.random(rng);
+		final Ed25519TestSigner family1 = Ed25519TestSigner.random(rng);
+		final Ed25519TestSigner family2 = Ed25519TestSigner.random(rng);
+		final String master = noPad(relay.publicKey);
+
+		final RouterDescriptor d = parse(descriptor(false, familyCert(family1, relay.publicKey, FUTURE_HOURS, 0x0C)
+				+ familyCert(family2, relay.publicKey, FUTURE_HOURS, 0x0C), master));
+		assertEquals(new HashSet<String>(Arrays.asList("ed25519:"+ noPad(family1.publicKey), "ed25519:"+ noPad(family2.publicKey))),
+				d.getFamilyIds());
+		assertTrue(parse(descriptor(false, "", master)).getFamilyIds().isEmpty());
+
+		final Ed25519TestSigner other = Ed25519TestSigner.random(rng);
+		for(String bad: new String[] {
+				familyCert(family1, other.publicKey, FUTURE_HOURS, 0x0C),     // another relay's identity
+				familyCert(family1, relay.publicKey, 1000, 0x0C),             // expired
+				familyCert(family1, relay.publicKey, FUTURE_HOURS, 0x04),     // wrong type
+				"family-cert\n-----BEGIN FAMILY CERT-----\nAQwABvz+AY3cyRAYVfDI2pS7wrmc3ZJyBHSFRQ6xmBtMs5GtxOwkAQAgBADf6o1L\n-----END FAMILY CERT-----\n" }) {
+			assertFalse(isAccepted(descriptor(false, familyCert(family2, relay.publicKey, FUTURE_HOURS, 0x0C) + bad, master)));
+		}
+	}
+
+	private static boolean isAccepted(String text) {
+		final BasicDocumentParsingResult<RouterDescriptor> result = new BasicDocumentParsingResult<RouterDescriptor>();
+		new DocumentParserFactoryImpl().createRouterDescriptorParser(ByteBuffer.wrap(text.getBytes(ASCII)), true).parse(result);
+		return result.isOkay() && result.getDocument() != null;
 	}
 }

@@ -1,5 +1,10 @@
 package com.subgraph.orchid.directory.router;
 
+import com.subgraph.orchid.encoders.Base64;
+import com.subgraph.orchid.crypto.Ed25519Certificate;
+import java.util.List;
+import java.util.Arrays;
+import java.util.ArrayList;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.HashSet;
@@ -78,6 +83,60 @@ public class RouterDescriptorImpl implements RouterDescriptor {
     public void setOnionKey(TorPublicKey key) { this.onionKey = key; }
     void setNtorOnionKey(byte[] key) { this.ntorOnionKey = key; }
     void setEd25519Identity(byte[] key) { this.ed25519Identity = key; }
+
+    /* The bodies of the family-cert objects, checked by verifyFamilyCerts() */
+    private final List<String> familyCerts = new ArrayList<String>();
+    private Set<String> familyIds = Collections.emptySet();
+
+    void addFamilyCert(String base64) {
+        familyCerts.add(base64);
+    }
+
+    /*
+     * Happy Families (proposal 321, dir-spec "family-cert"): each
+     * certificate must be of type 0x0C, certify the router's Ed25519
+     * identity, be signed by the family key it carries, and be unexpired.
+     * The family IDs are "ed25519:" and that key in base64 without
+     * padding, as in microdescriptors.  As in Tor, one bad certificate
+     * makes the descriptor invalid.  Since 3.2.0; before, family-cert was
+     * skipped as an unknown item.
+     */
+    boolean verifyFamilyCerts(long nowSeconds) {
+        if(familyCerts.isEmpty()) {
+            return true;
+        }
+        if(ed25519Identity == null) {
+            return false;
+        }
+        final Set<String> ids = new HashSet<String>();
+        for(String body: familyCerts) {
+            final Ed25519Certificate cert;
+            try {
+                cert = Ed25519Certificate.parse(Base64.decode(body));
+            } catch (RuntimeException e) {
+                return false;
+            }
+            if(!cert.isValid(CERT_TYPE_FAMILY_V_IDENTITY, null, nowSeconds)
+                    || !Arrays.equals(cert.getCertifiedKey(), ed25519Identity)) {
+                return false;
+            }
+            String id = new String(Base64.encode(cert.getSigningKey()), java.nio.charset.Charset.forName("US-ASCII"));
+            while(id.endsWith("=")) {
+                id = id.substring(0, id.length() - 1);
+            }
+            ids.add("ed25519:"+ id);
+        }
+        familyIds = Collections.unmodifiableSet(ids);
+        return true;
+    }
+
+    /* cert-spec: a family key certifying a relay's Ed25519 identity */
+    static final int CERT_TYPE_FAMILY_V_IDENTITY = 0x0C;
+
+    @Override
+    public Set<String> getFamilyIds() {
+        return familyIds;
+    }
     void setIdentityKey(TorPublicKey key) { this.identityKey = key; }
     void setContact(String contact) { this.contact = contact; }
     void setEventDNS() { eventDNS = true; }

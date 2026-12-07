@@ -8,6 +8,7 @@ import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.Timestamp;
 import com.subgraph.orchid.directory.parsing.BasicDocumentParsingResult;
 import com.subgraph.orchid.directory.parsing.DocumentFieldParser;
+import com.subgraph.orchid.directory.parsing.DocumentObject;
 import com.subgraph.orchid.directory.parsing.DocumentParser;
 import com.subgraph.orchid.directory.parsing.DocumentParsingHandler;
 import com.subgraph.orchid.directory.parsing.DocumentParsingResult;
@@ -131,6 +132,13 @@ public class RouterDescriptorParser implements DocumentParser<RouterDescriptor> 
 			while(fieldParser.argumentsRemaining() > 0) 
 				currentDescriptor.addFamilyMember(fieldParser.parseString());
 			break;
+		case FAMILY_CERT:
+			final DocumentObject familyCert = fieldParser.parseObject();
+			if(!"FAMILY CERT".equals(familyCert.getKeyword())) {
+				throw new TorParsingException("family-cert: expected a FAMILY CERT object, got "+ familyCert.getKeyword());
+			}
+			currentDescriptor.addFamilyCert(familyCert.getContent(false));
+			break;
 		case EVENTDNS:
 			if(fieldParser.parseBoolean())
 				currentDescriptor.setEventDNS();
@@ -200,6 +208,11 @@ public class RouterDescriptorParser implements DocumentParser<RouterDescriptor> 
 		if(verifySignatures && !fieldParser.verifySignedEntity(currentDescriptor.getIdentityKey(), signature)) {
 			resultHandler.documentInvalid(currentDescriptor, "Signature failed.");
 			fieldParser.logWarn("Signature failed for router: " + currentDescriptor.getNickname());
+			return false;
+		}
+		if(!currentDescriptor.verifyFamilyCerts(System.currentTimeMillis() / 1000)) {
+			resultHandler.documentInvalid(currentDescriptor, "Bad family-cert.");
+			fieldParser.logWarn("Bad family-cert for router: " + currentDescriptor.getNickname());
 			return false;
 		}
 		currentDescriptor.setValidSignature();

@@ -21,6 +21,7 @@ public enum RouterDescriptorKeyword {
 	ROUTER_SIGNATURE("router-signature", 0),
 	CONTACT("contact"),
 	FAMILY("family"),
+	FAMILY_CERT("family-cert", 0),
 	READ_HISTORY("read-history"),
 	WRITE_HISTORY("write-history"),
 	EVENTDNS("eventdns", 1),
