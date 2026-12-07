@@ -4,6 +4,7 @@ import java.net.Socket;
 
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorException;
+import com.subgraph.orchid.data.IPv6Address;
 
 public class Socks5Request extends SocksRequest {
 	final static int SOCKS5_VERSION = 5;
@@ -95,10 +96,13 @@ public class Socks5Request extends SocksRequest {
 		else if(addressType == SOCKS5_ADDRESS_HOSTNAME)
 			setHostname(addressBytesToHostname());
 		else {
-			// IPv6: exit streams to IPv6 addresses are not supported yet.
+			// IPv6 (3.2.0): to exits that allow IPv6, as "[2001:db8::1]"
 			setAddressOnly();
-			addressTypeUnsupported = true;
-			throw new SocksRequestException("SOCKS 5 address type "+ addressType +" is not supported");
+			if(!getConfig().getIPv6Traffic()) {
+				addressTypeUnsupported = true;
+				throw new SocksRequestException("IPv6 destinations are turned off (IPv6Traffic)");
+			}
+			setHostname("["+ IPv6Address.fromBytes(addressBytes) +"]");
 		}
 		setPortData(portBytes);		
 	}

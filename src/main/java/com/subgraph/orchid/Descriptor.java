@@ -84,4 +84,15 @@ public interface Descriptor extends Document {
 	 *         or false otherwise.
 	 */
 	boolean exitPolicyAccepts(int port);
+
+	/**
+	 * Whether the exit policy for IPv6 destinations (the "p6" line of a
+	 * microdescriptor) accepts most connections to this port.  The default
+	 * implementation returns false: no IPv6 exit.
+	 *
+	 * @since 3.2.0
+	 */
+	default boolean exitPolicyAcceptsIPv6(int port) {
+		return false;
+	}
 }

@@ -91,7 +91,11 @@ public class RouterMicrodescriptorParser implements DocumentParser<RouterMicrode
 			break;
 		
 		case P:
-			processP();
+			processP(false);
+			break;
+
+		case P6:
+			processP(true);
 			break;
 
 		case ID:
@@ -150,15 +154,24 @@ public class RouterMicrodescriptorParser implements DocumentParser<RouterMicrode
 		}
 	}
 
-	private void processP() {
+	/* "p" or, for IPv6 destinations (3.2.0), "p6" SP ("accept" / "reject") SP PortList */
+	private void processP(boolean ipv6) {
 		if(currentDescriptor == null) {
 			return;
 		}
 		final String ruleType = fieldParser.parseString();
 		if("accept".equals(ruleType)) {
-			currentDescriptor.addAcceptPorts(fieldParser.parseString());
+			if(ipv6) {
+				currentDescriptor.addIPv6AcceptPorts(fieldParser.parseString());
+			} else {
+				currentDescriptor.addAcceptPorts(fieldParser.parseString());
+			}
 		} else if("reject".equals(ruleType)) {
-			currentDescriptor.addRejectPorts(fieldParser.parseString());
+			if(ipv6) {
+				currentDescriptor.addIPv6RejectPorts(fieldParser.parseString());
+			} else {
+				currentDescriptor.addRejectPorts(fieldParser.parseString());
+			}
 		} else {
 			fieldParser.logWarn("Unexpected P field in microdescriptor: "+ ruleType);
 		}

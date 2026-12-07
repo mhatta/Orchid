@@ -49,6 +49,7 @@ public class TorConfigImpl implements TorConfig {
         warnUnsafeSocks = true;
         congestionControl = true;
         counterGaloisOnion = true;
+        ipv6Traffic = true;
         circuitPadding = true;
         clientRejectInternalAddress = true;
         handshakeV3Enabled = true;
@@ -93,6 +94,7 @@ public class TorConfigImpl implements TorConfig {
     private volatile boolean warnUnsafeSocks;
     private volatile boolean congestionControl;
     private volatile boolean counterGaloisOnion;
+    private volatile boolean ipv6Traffic;
     private volatile long maxUnreadBytes = DEFAULT_MAX_UNREAD_BYTES;
     private volatile boolean requireClientProtocols = true;
     private volatile boolean circuitPadding;
@@ -486,6 +488,16 @@ public class TorConfigImpl implements TorConfig {
     @Override
     public void setCounterGaloisOnion(boolean value) {
         counterGaloisOnion = value;
+    }
+
+    @Override
+    public boolean getIPv6Traffic() {
+        return ipv6Traffic;
+    }
+
+    @Override
+    public void setIPv6Traffic(boolean value) {
+        ipv6Traffic = value;
     }
 
     @Override

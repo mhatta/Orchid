@@ -48,7 +48,7 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 	public Stream openExitStream(String target, int port, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
 		final StreamImpl stream = createNewStream();
 		try {
-			stream.openExit(target, port, timeout);
+			stream.openExit(target, port, beginFlags(port), timeout);
 			return stream;
 		} catch (Exception e) {
 			removeStream(stream);
@@ -59,6 +59,22 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 	/* RELAY_RESOLVE on this circuit (see StreamImpl#resolve) */
 	ResolveAnswer resolve(String hostname, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
 		return createNewStream().resolve(hostname, timeout);
+	}
+
+	/*
+	 * As C tor (connection_ap_get_begincell_flags): "IPv6 OK" when IPv6
+	 * traffic is allowed (IPv6Traffic, on by default since Tor 0.3.0) and
+	 * the exit may connect to IPv6 on this port; never "IPv6 preferred"
+	 * (Tor's default since 0.4.4).  Before 3.2.0 Orchid sent no flags, which
+	 * set it apart from C tor at every exit with an IPv6 policy.
+	 */
+	int beginFlags(int port) {
+		final CircuitManagerImpl manager = getCircuitManager();
+		final boolean ipv6Traffic = (manager == null) || manager.getConfig().getIPv6Traffic();
+		if(ipv6Traffic && exitRouter != null && exitRouter.exitPolicyAcceptsIPv6(port)) {
+			return StreamImpl.BEGIN_FLAG_IPV6_OK;
+		}
+		return 0;
 	}
 
 	public void recordFailedExitTarget(ExitTarget target) {
@@ -115,7 +131,9 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 			return false;
 		}
 
-		if(target.isAddressTarget()) {
+		if(target.isIPv6Target()) {
+			return exitRouter.exitPolicyAcceptsIPv6(target.getPort());
+		} else if(target.isAddressTarget()) {
 			return exitRouter.exitPolicyAccepts(target.getAddress(), target.getPort());
 		} else {
 			return exitRouter.exitPolicyAccepts(target.getPort());

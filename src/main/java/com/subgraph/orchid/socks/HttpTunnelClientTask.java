@@ -13,6 +13,7 @@ import com.subgraph.orchid.CircuitManager;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.TorConfig;
+import com.subgraph.orchid.data.IPv6Address;
 import com.subgraph.orchid.encoders.Base64;
 import com.subgraph.orchid.logging.Logger;
 
@@ -83,7 +84,7 @@ final class HttpTunnelClientTask implements Runnable {
         final String isolationKey;
         /* The password profile: see ProxyAuthentication.authenticate(). */
         final String profile;
-        /* An IPv6 address, which cannot be served yet; host is null. */
+        /* An IPv6 address: host is "[2001:db8::1]", or null if it is malformed */
         final boolean ipv6;
         Request(String host, int port, String isolationKey, String profile, boolean ipv6) {
             this.host = host;
@@ -111,13 +112,14 @@ final class HttpTunnelClientTask implements Runnable {
                     requestRead.run();
                 }
             }
-            final boolean refuse = request.isAddressOnly() && !request.ipv6 && ProxyAuthentication.refuseAddressOnly(config);
+            final boolean refuse = request.isAddressOnly() && ProxyAuthentication.refuseAddressOnly(config);
             counters.record(request.profile, request.isAddressOnly(), refuse);
             if(sessions != null) {
                 sessions.request(socket, request.profile, SocksRequest.isolationKeyFor(config, request.isolationKey, request.host));
             }
-            if(request.ipv6) {
-                throw new HttpError(400, "Bad Request", "IPv6 addresses are not supported.");
+            if(request.ipv6 && (request.host == null || !config.getIPv6Traffic())) {
+                throw new HttpError(400, "Bad Request", (request.host == null)
+                        ? "Bad IPv6 address." : "IPv6 addresses are turned off (IPv6Traffic).");
             }
             if(refuse) {
                 throw new HttpError(403, "Forbidden", "Give a host name, not an address.");
@@ -185,7 +187,16 @@ final class HttpTunnelClientTask implements Runnable {
         }
     }
 
-    static Request parse(String header, TorConfig config) throws HttpError {
+        /* "[2001:db8::1]" in canonical form, or null if it is not an IPv6 address in brackets */
+    private static String ipv6Host(String bracketed) {
+        if(!bracketed.startsWith("[") || !bracketed.endsWith("]")
+                || !IPv6Address.isValidIPv6AddressString(bracketed)) {
+            return null;
+        }
+        return "["+ IPv6Address.createFromString(bracketed) +"]";
+    }
+
+static Request parse(String header, TorConfig config) throws HttpError {
         final String[] lines = header.split("\r?\n");
         final String[] requestLine = lines[0].split(" ");
         if(requestLine.length != 3 || !requestLine[2].startsWith("HTTP/1.")) {
@@ -196,13 +207,13 @@ final class HttpTunnelClientTask implements Runnable {
                     "Only CONNECT is supported.");
         }
         final String authority = requestLine[1];
-        /* An IPv6 address ("[::1]:443") is refused once the credentials are read (see run()), so that it is counted. */
+        /* An IPv6 address ("[2001:db8::1]:443", since 3.2.0) is checked once the credentials are read (see run()), so that it is counted. */
         final boolean ipv6 = authority.startsWith("[");
         final int colon = authority.lastIndexOf(':');
         if(colon <= 0 || colon == authority.length() - 1) {
             throw new HttpError(400, "Bad Request", "CONNECT needs a host and a port (host:port).");
         }
-        final String host = ipv6 ? null : authority.substring(0, colon);
+        final String host = ipv6 ? ipv6Host(authority.substring(0, colon)) : authority.substring(0, colon);
         final int port;
         try {
             port = Integer.parseInt(authority.substring(colon + 1));

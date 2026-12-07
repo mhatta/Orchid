@@ -529,6 +529,9 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 			return hiddenServiceManager.getStreamTo(name, port, isolationKey, timeoutMillis);
 		}
 		validateHostname(name);
+		if(name.startsWith("[") && !config.getIPv6Traffic()) {
+			throw new OpenFailedException("IPv6 destinations are turned off (IPv6Traffic)");
+		}
 		checkIsolationGroupLimit(isolationKey);
 		circuitCreationTask.predictPort(port);
 		return pendingExitStreams.openExitStream(name, port, isolationKey, timeoutMillis);
@@ -669,6 +672,10 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		}
 		if(hostname.length() > MAX_HOSTNAME_LENGTH) {
 			throw new OpenFailedException("Host name too long");
+		}
+		// An IPv6 address (3.2.0): "[2001:db8::1]" in BEGIN, in canonical form
+		if(IPv6Address.isValidIPv6AddressString(hostname)) {
+			return "["+ IPv6Address.createFromString(hostname) +"]";
 		}
 		for(int i = 0; i < hostname.length(); i++) {
 			final char c = hostname.charAt(i);
@@ -811,6 +818,8 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		validateHostname(name);
 		if(IPv4Address.isValidIPv4AddressString(name)) {
 			return new ResolveResult(name, Collections.singletonList(addressOf(name, IPv4Address.createFromString(name).getAddressDataBytes())), 0);
+		} else if(name.startsWith("[")) {
+			return new ResolveResult(name, Collections.singletonList(addressOf(name, IPv6Address.createFromString(name).getAddressBytes())), 0);
 		}
 		dormantController.noteClientActivity();
 		checkClientProtocols();

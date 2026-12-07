@@ -38,6 +38,11 @@ import com.subgraph.orchid.misc.TrafficCounter;
 public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     private static final Logger logger = Logger.getInstance(CircuitImpl.class);
 
+    /* The circuit manager, or null in tests */
+    CircuitManagerImpl getCircuitManager() {
+        return circuitManager;
+    }
+
     static ExitCircuit createExitCircuit(CircuitManagerImpl circuitManager, Router exitRouter) {
         return new ExitCircuitImpl(circuitManager, exitRouter);
     }

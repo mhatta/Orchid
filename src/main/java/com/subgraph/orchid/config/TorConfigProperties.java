@@ -223,6 +223,9 @@ public final class TorConfigProperties {
         case "countergaloisonion":
             c.setCounterGaloisOnion(bool(v));
             return true;
+        case "ipv6traffic":
+            c.setIPv6Traffic(bool(v));
+            return true;
         case "circuitpadding":
             c.setCircuitPadding(bool(v));
             return true;

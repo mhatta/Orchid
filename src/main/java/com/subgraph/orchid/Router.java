@@ -87,4 +87,15 @@ public interface Router {
 	boolean isDirectoryAuthority();
 	boolean exitPolicyAccepts(IPv4Address address, int port);
 	boolean exitPolicyAccepts(int port);
+
+	/**
+	 * Whether the router exits to IPv6 destinations on this port (the "p6"
+	 * line of its microdescriptor).  The default implementation returns
+	 * false.
+	 *
+	 * @since 3.2.0
+	 */
+	default boolean exitPolicyAcceptsIPv6(int port) {
+		return false;
+	}
 }

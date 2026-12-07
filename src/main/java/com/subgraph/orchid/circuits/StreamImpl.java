@@ -579,10 +579,26 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
     }
 
+    /* BEGIN flags (tor-spec section 6.2) */
+    static final int BEGIN_FLAG_IPV6_OK = 1;
+    static final int BEGIN_FLAG_IPV4_NOT_OK = 2;
+    static final int BEGIN_FLAG_IPV6_PREFERRED = 4;
+
     void openExit(String target, int port, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
+        openExit(target, port, 0, timeout);
+    }
+
+    /*
+     * BEGIN: "ADDRPORT" NUL, then FLAGS (4 bytes), which C tor sends only
+     * when it is not 0.  An IPv6 address comes in brackets.
+     */
+    void openExit(String target, int port, int flags, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
         streamTarget = SafeLogging.target(target, port);
         final RelayCell cell = new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), streamId, RelayCell.RELAY_BEGIN);
         cell.putString(target + ":"+ port);
+        if(flags != 0) {
+            cell.putInt(flags);
+        }
         circuit.sendRelayCellToFinalNode(cell);
         waitForRelayConnected(timeout);
     }

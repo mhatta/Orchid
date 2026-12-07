@@ -93,6 +93,12 @@ public class StreamExitRequest implements ExitTarget {
 		return hostname;
 	}
 
+	/* "[2001:db8::1]": see CircuitManagerImpl#normalizeHostname() */
+	@Override
+	public boolean isIPv6Target() {
+		return !isAddress && hostname.startsWith("[");
+	}
+
 	public int getPort() {
 		return port;
 	}

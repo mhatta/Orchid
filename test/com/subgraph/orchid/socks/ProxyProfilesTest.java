@@ -332,8 +332,8 @@ public class ProxyProfilesTest {
 		final ProxyStatistics st = statsAfter(7);
 		assertEquals(5, st.getTotal().getAddressOnlyRequests());
 		assertEquals(0, st.getTotal().getRefusedUnsafeRequests());
-		// Served (here: tried) without SafeSocks, but IPv6, which is not supported yet.
-		assertEquals(5, keys.size());
+		// Served (here: tried) without SafeSocks, IPv6 included (3.2.0).
+		assertEquals(7, keys.size());
 	}
 
 	@Test(timeout = 20000)

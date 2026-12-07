@@ -23,6 +23,9 @@ public class RouterMicrodescriptorImpl implements RouterMicrodescriptor {
 	private Set<String> familyIds = Collections.emptySet();
 	private ExitPorts acceptPorts;
 	private ExitPorts rejectPorts;
+	/* The "p6" line: ports open to IPv6 destinations (none without it) */
+	private ExitPorts ipv6AcceptPorts;
+	private ExitPorts ipv6RejectPorts;
 	private String rawDocumentData;
 	private HexDigest descriptorDigest;
 	private long lastListed;
@@ -68,6 +71,22 @@ public class RouterMicrodescriptorImpl implements RouterMicrodescriptor {
 	
 	public void addRejectPorts(String portlist) {
 		rejectPorts = ExitPorts.createRejectExitPorts(portlist);
+	}
+
+	public void addIPv6AcceptPorts(String portlist) {
+		ipv6AcceptPorts = ExitPorts.createAcceptExitPorts(portlist);
+	}
+
+	public void addIPv6RejectPorts(String portlist) {
+		ipv6RejectPorts = ExitPorts.createRejectExitPorts(portlist);
+	}
+
+	@Override
+	public boolean exitPolicyAcceptsIPv6(int port) {
+		if(ipv6RejectPorts != null) {
+			return ipv6RejectPorts.acceptsPort(port);
+		}
+		return ipv6AcceptPorts != null && ipv6AcceptPorts.acceptsPort(port);
 	}
 	
 	public void setRawDocumentData(String rawData) {

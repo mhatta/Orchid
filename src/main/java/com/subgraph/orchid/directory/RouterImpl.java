@@ -286,6 +286,12 @@ public class RouterImpl implements Router {
 	public boolean exitPolicyAccepts(int port) {
 		return exitPolicyAccepts(null, port);
 	}
+
+	@Override
+	public boolean exitPolicyAcceptsIPv6(int port) {
+		refreshDescriptor();
+		return descriptor != null && descriptor.exitPolicyAcceptsIPv6(port);
+	}
 	
 	public String toString() {
 		if(SafeLogging.isEnabled()) {

@@ -412,6 +412,25 @@ public interface TorConfig {
 		throw new UnsupportedOperationException("setCounterGaloisOnion");
 	}
 
+	/**
+	 * Whether exits may connect to IPv6 addresses for streams: the
+	 * "IPv6 OK" flag of BEGIN, sent to exits whose policy allows IPv6 on the
+	 * port, as Tor's IPv6Traffic (on by default since Tor 0.3.0), and IPv6
+	 * address destinations (SOCKS 5, "[2001:db8::1]").  Off sends no flag
+	 * and refuses IPv6 destinations.  The default implementation returns
+	 * true.
+	 *
+	 * @since 3.2.0
+	 */
+	default boolean getIPv6Traffic() {
+		return true;
+	}
+
+	/** See {@link #getIPv6Traffic()}.  The default implementation throws UnsupportedOperationException. */
+	default void setIPv6Traffic(boolean value) {
+		throw new UnsupportedOperationException("setIPv6Traffic");
+	}
+
 	/** The default of {@link #getMaxUnreadBytes()}: 64 MiB. */
 	long DEFAULT_MAX_UNREAD_BYTES = 64L << 20;
 

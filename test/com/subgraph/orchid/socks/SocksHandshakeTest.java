@@ -38,6 +38,7 @@ public class SocksHandshakeTest {
 	private SocksPortListenerImpl listener;
 	private int port;
 	private final List<Socket> sockets = new ArrayList<Socket>();
+	private final List<String> targets = java.util.Collections.synchronizedList(new ArrayList<String>());
 
 	@Before
 	public void before() throws IOException {
@@ -47,6 +48,7 @@ public class SocksHandshakeTest {
 				new InvocationHandler() {
 					public Object invoke(Object proxy, Method m, Object[] args) throws Throwable {
 						if(m.getName().equals("openExitStreamTo")) {
+							targets.add(String.valueOf(args[0]));
 							throw new OpenFailedException("test: no streams");
 						}
 						return null;
@@ -145,7 +147,8 @@ public class SocksHandshakeTest {
 	}
 
 	@Test(timeout = 20000)
-	public void testIPv6AddressGetsAddressTypeNotSupported() throws IOException {
+	public void testIPv6AddressGetsAddressTypeNotSupportedWhenIPv6TrafficIsOff() throws IOException {
+		config.setIPv6Traffic(false);
 		listener.addListeningPort(port);
 		final Socket s = connect();
 		final OutputStream out = s.getOutputStream();
@@ -163,6 +166,27 @@ public class SocksHandshakeTest {
 		assertEquals(5, reply[0]);
 		assertEquals(Socks5Request.SOCKS5_STATUS_ADDRESS_TYPE_NOT_SUPPORTED, reply[1]);
 		assertEquals(4, reply[3]);
+	}
+
+	/* Since 3.2.0 an IPv6 address goes to an exit, as "[2001:db8::1]". */
+	@Test(timeout = 20000)
+	public void testIPv6AddressIsSentToAnExit() throws IOException {
+		listener.addListeningPort(port);
+		final Socket s = connect();
+		final OutputStream out = s.getOutputStream();
+		out.write(new byte[] { 5, 1, 0 });
+		final InputStream in = s.getInputStream();
+		assertEquals(5, in.read());
+		assertEquals(0, in.read());
+		final byte[] request = new byte[4 + 16 + 2];
+		request[0] = 5; request[1] = 1; request[2] = 0; request[3] = 4;
+		request[4] = 0x20; request[5] = 0x01; request[6] = 0x0d; request[7] = (byte) 0xb8;
+		request[4 + 15] = 1;
+		request[21] = 80;
+		out.write(request);
+		final byte[] reply = readToEof(in);
+		assertEquals(5, reply[0]);
+		assertEquals(java.util.Arrays.asList("[2001:db8::1]"), targets);
 	}
 
 	@Test(timeout = 20000)

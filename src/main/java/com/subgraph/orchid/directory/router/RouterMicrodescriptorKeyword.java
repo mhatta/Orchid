@@ -7,6 +7,7 @@ public enum RouterMicrodescriptorKeyword {
 	FAMILY("family"),
 	FAMILY_IDS("family-ids"),
 	P("p", 2),
+	P6("p6", 2),
 	ID("id", 2),
 	UNKNOWN_KEYWORD("KEYWORD NOT FOUNE");
 	

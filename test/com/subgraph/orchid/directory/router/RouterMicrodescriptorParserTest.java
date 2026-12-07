@@ -22,7 +22,7 @@ import com.subgraph.orchid.encoders.Hex;
 /**
  * Microdescriptors in the format produced by current consensus methods:
  * no TAP key object after "onion-key", "id ed25519" / "id rsa1024" lines,
- * "family-ids" (Happy Families), items unknown to Orchid ("p6"), and extra trailing
+ * "family-ids" (Happy Families), the IPv6 exit policy ("p6", read since 3.2.0), and extra trailing
  * arguments, which dir-spec requires parsers to accept.
  */
 public class RouterMicrodescriptorParserTest {
@@ -100,5 +100,20 @@ public class RouterMicrodescriptorParserTest {
 		assertEquals(new java.util.HashSet<String>(Arrays.asList("ed25519:AAAA", "ed25519:BBBB")), parsed.getFamilyIds());
 		assertEquals(java.util.Collections.singleton("$0123456789ABCDEF0123456789ABCDEF01234567"), parsed.getFamilyMembers());
 		assertTrue(parse(microdescriptor(0x50, "")).get(0).getFamilyIds().contains("ed25519:" + b64NoPad(filled(32, 0x51))));
+	}
+
+	/* "p6": the IPv6 exit policy (3.2.0).  No "p6" line means no IPv6 exit. */
+	@Test
+	public void testIPv6ExitPolicy() {
+		final String base = "onion-key\nntor-onion-key "+ b64NoPad(filled(32, 0x40)) +"\n";
+		final RouterMicrodescriptorImpl accept = (RouterMicrodescriptorImpl) parse(base + "p accept 1-65535\np6 accept 80,443\n").get(0);
+		assertTrue(accept.exitPolicyAcceptsIPv6(443));
+		assertTrue(!accept.exitPolicyAcceptsIPv6(25));
+		final RouterMicrodescriptorImpl reject = (RouterMicrodescriptorImpl) parse(base + "p accept 1-65535\np6 reject 25\n").get(0);
+		assertTrue(reject.exitPolicyAcceptsIPv6(443));
+		assertTrue(!reject.exitPolicyAcceptsIPv6(25));
+		final RouterMicrodescriptorImpl none = (RouterMicrodescriptorImpl) parse(base + "p accept 1-65535\n").get(0);
+		assertTrue(!none.exitPolicyAcceptsIPv6(443));
+		assertTrue(none.exitPolicyAccepts(443));
 	}
 }
