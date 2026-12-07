@@ -34,6 +34,17 @@ public class CircuitInfoTest {
 							return country;
 						} else if(n.equals("exitPolicyAccepts")) {
 							return true;
+						} else if(n.equals("getAddress")) {
+							return com.subgraph.orchid.data.IPv4Address.createFromString("192.0.2.9");
+						} else if(n.equals("getOnionPort")) {
+							return 9001;
+						} else if(n.equals("getVersion")) {
+							return "Tor 0.4.8.13";
+						} else if(n.equals("hasBandwidth") || n.equals("isFast") || n.equals("isPossibleGuard")
+								|| n.equals("isRunning") || n.equals("isValid") || n.equals("isStable")) {
+							return true;
+						} else if(n.equals("getEstimatedBandwidth")) {
+							return 12000;
 						}
 						if(m.getReturnType() == boolean.class) {
 							return false;
@@ -91,6 +102,20 @@ public class CircuitInfoTest {
 		assertEquals("relay1", r.getNickname());
 		assertEquals("JP", r.getCountryCode());
 		assertNull("unknown country", CircuitImpl.relayInfo(router("relay2", "??")).getCountryCode());
+		// 3.2.0
+		assertEquals("192.0.2.9", r.getAddress());
+		assertEquals(9001, r.getOrPort());
+		assertEquals("Tor 0.4.8.13", r.getVersion());
+		assertEquals(12000, r.getBandwidth());
+		assertEquals(java.util.Arrays.asList("Fast", "Guard", "Running", "Stable", "Valid"), new java.util.ArrayList<String>(r.getFlags()));
+		assertTrue(r.hasFlag(RelayInfo.FLAG_GUARD));
+		assertFalse(r.hasFlag(RelayInfo.FLAG_EXIT));
+
+		final RelayInfo bare = new RelayInfo("AB00000000000000000000000000000000000000", "x", null);
+		assertNull(bare.getAddress());
+		assertNull(bare.getVersion());
+		assertEquals(-1, bare.getBandwidth());
+		assertTrue(bare.getFlags().isEmpty());
 	}
 
 	/* Logging the snapshots must not record which relays were used. */
@@ -99,6 +124,7 @@ public class CircuitInfoTest {
 		final RelayInfo r = CircuitImpl.relayInfo(router("relay1", "JP"));
 		assertFalse(r.toString().contains("relay1"));
 		assertFalse(r.toString().toUpperCase().contains("AB000000"));
+		assertFalse(r.toString().contains("192.0.2.9"));
 		final CircuitInfo c = new CircuitInfo(CircuitInfo.Purpose.EXIT, CircuitInfo.State.OPEN,
 				java.util.Arrays.asList(r, r, r), 2, true, 5);
 		assertFalse(c.toString().contains("relay1"));

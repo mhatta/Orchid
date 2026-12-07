@@ -5,7 +5,6 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 
@@ -25,7 +24,6 @@ import com.subgraph.orchid.StreamConnectFailedException;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.circuits.path.CircuitPathChooser;
 import com.subgraph.orchid.circuits.path.PathSelectionFailedException;
-import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.dashboard.DashboardRenderable;
 import com.subgraph.orchid.dashboard.DashboardRenderer;
 import com.subgraph.orchid.crypto.TorRandom;
@@ -435,8 +433,7 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     }
 
     static RelayInfo relayInfo(Router r) {
-        final HexDigest id = r.getIdentityHash();
-        return new RelayInfo(id == null ? null : id.toString().toUpperCase(Locale.ROOT), r.getNickname(), r.getCountryCode());
+        return RelayInfo.of(r);
     }
 
     private CircuitInfo.State getInfoState() {

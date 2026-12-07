@@ -789,9 +789,8 @@ public class EntryGuards {
         final List<GuardInfo> result = new ArrayList<GuardInfo>();
         for(GuardCopy c: copies) {
             final Router router = directory.getRouterByIdentity(c.identity);
-            final String nickname = (router != null && router.getNickname() != null) ? router.getNickname() : c.nickname;
-            final String country = (router == null) ? null : router.getCountryCode();
-            final RelayInfo relay = new RelayInfo(c.identity.toString().toUpperCase(Locale.ROOT), nickname, country);
+            final RelayInfo relay = (router != null) ? RelayInfo.of(router)
+                    : new RelayInfo(c.identity.toString().toUpperCase(Locale.ROOT), c.nickname, null);
             result.add(new GuardInfo(relay, c.primary, c.confirmed, c.listed, c.reachability, c.sampledOn, c.confirmedOn));
         }
         return result;
