@@ -54,9 +54,17 @@ public final class CircuitInfo {
 	private final int streamCount;
 	private final boolean isolated;
 	private final int secondsDirty;
+	private final List<StreamInfo> streams;
 
 	/** For Orchid's own use; applications get these from {@link TorClient}. */
 	public CircuitInfo(Purpose purpose, State state, List<RelayInfo> path, int streamCount, boolean isolated, int secondsDirty) {
+		this(purpose, state, path, streamCount, isolated, secondsDirty, Collections.<StreamInfo>emptyList());
+	}
+
+	/** For Orchid's own use.  @since 3.2.0 */
+	public CircuitInfo(Purpose purpose, State state, List<RelayInfo> path, int streamCount, boolean isolated, int secondsDirty,
+			List<StreamInfo> streams) {
+		this.streams = Collections.unmodifiableList(new ArrayList<StreamInfo>(streams));
 		this.purpose = purpose;
 		this.state = state;
 		this.path = Collections.unmodifiableList(new ArrayList<RelayInfo>(path));
@@ -94,6 +102,16 @@ public final class CircuitInfo {
 	/** Seconds since the circuit carried its first stream, or 0 if it has carried none. */
 	public int getSecondsDirty() {
 		return secondsDirty;
+	}
+
+	/**
+	 * The streams open on the circuit, oldest first.  See
+	 * {@link StreamInfo} on keeping their destinations out of logs.
+	 *
+	 * @since 3.2.0
+	 */
+	public List<StreamInfo> getStreams() {
+		return streams;
 	}
 
 	/** Without the relays: see {@link RelayInfo}. */

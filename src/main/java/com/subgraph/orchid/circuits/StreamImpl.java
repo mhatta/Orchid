@@ -10,6 +10,7 @@ import com.subgraph.orchid.Circuit;
 import com.subgraph.orchid.CircuitNode;
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Stream;
+import com.subgraph.orchid.StreamInfo;
 import com.subgraph.orchid.StreamConnectFailedException;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.circuits.cells.RelayCellImpl;
@@ -81,6 +82,10 @@ public class StreamImpl implements Stream, DashboardRenderable {
 
     /* For log messages: "[Directory]", or the exit target as SafeLogging allows. */
     private volatile String streamTarget = "";
+    /* For StreamInfo: the target as given, and when the stream was opened */
+    private volatile String infoHost;
+    private volatile int infoPort;
+    private final long createdAt = System.currentTimeMillis();
 
     /*
      * Counts the data of the stream, unless it is a directory stream: those
@@ -528,6 +533,16 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
     }
 
+    /* A snapshot for CircuitInfo#getStreams() */
+    StreamInfo getInfo(boolean onionService) {
+        final StreamInfo.Kind kind = isDirectoryStream ? StreamInfo.Kind.DIRECTORY
+                : isResolveStream ? StreamInfo.Kind.RESOLVE
+                : onionService ? StreamInfo.Kind.ONION_SERVICE : StreamInfo.Kind.EXIT;
+        final boolean hasHost = (kind == StreamInfo.Kind.EXIT || kind == StreamInfo.Kind.RESOLVE);
+        return new StreamInfo(kind, hasHost ? infoHost : null, isDirectoryStream ? 0 : infoPort,
+                Math.max(0, System.currentTimeMillis() - createdAt), outputStream.getBytesSent(), inputStream.getBytesReceived());
+    }
+
     public void openDirectory(long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
         markDirectoryStream();
         streamTarget = "[Directory]";
@@ -551,6 +566,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
     ResolveAnswer resolve(String hostname, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
         isResolveStream = true;
         streamTarget = SafeLogging.target(hostname, 0);
+        infoHost = hostname;
         try {
             final RelayCell cell = new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), streamId, RelayCell.RELAY_RESOLVE);
             cell.putString(hostname);
@@ -594,6 +610,8 @@ public class StreamImpl implements Stream, DashboardRenderable {
      */
     void openExit(String target, int port, int flags, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
         streamTarget = SafeLogging.target(target, port);
+        infoHost = target;
+        infoPort = port;
         final RelayCell cell = new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), streamId, RelayCell.RELAY_BEGIN);
         cell.putString(target + ":"+ port);
         if(flags != 0) {

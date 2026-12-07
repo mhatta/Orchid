@@ -20,6 +20,7 @@ import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.RelayInfo;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
+import com.subgraph.orchid.StreamInfo;
 import com.subgraph.orchid.StreamConnectFailedException;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.circuits.path.CircuitPathChooser;
@@ -428,8 +429,22 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
             }
         }
         final List<Stream> streams = getActiveStreams();
-        return new CircuitInfo(getInfoPurpose(), getInfoState(), path, streams == null ? 0 : streams.size(),
-                isIsolatedForInfo(), getSecondsDirty());
+        final CircuitInfo.Purpose purpose = getInfoPurpose();
+        final List<StreamInfo> streamInfo = new ArrayList<StreamInfo>();
+        if(streams != null) {
+            for(Stream s: streams) {
+                if(s instanceof StreamImpl) {
+                    streamInfo.add(((StreamImpl) s).getInfo(purpose == CircuitInfo.Purpose.ONION_SERVICE));
+                }
+            }
+            Collections.sort(streamInfo, new java.util.Comparator<StreamInfo>() {
+                public int compare(StreamInfo a, StreamInfo b) {
+                    return Long.compare(b.getAgeMillis(), a.getAgeMillis());
+                }
+            });
+        }
+        return new CircuitInfo(purpose, getInfoState(), path, streams == null ? 0 : streams.size(),
+                isIsolatedForInfo(), getSecondsDirty(), streamInfo);
     }
 
     static RelayInfo relayInfo(Router r) {
