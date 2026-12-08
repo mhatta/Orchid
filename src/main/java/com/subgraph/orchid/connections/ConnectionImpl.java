@@ -612,8 +612,9 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
 
         switch(command) {
         case Cell.VERSIONS:
-            queueHandshakeCell(cell);
+            // The version first: the handshake thread checks it as soon as it takes the cell (3.3.0)
             processVersionsCell(cell);
+            queueHandshakeCell(cell);
             break;
         case Cell.NETINFO:
         case Cell.CERTS:
