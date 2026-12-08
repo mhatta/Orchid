@@ -72,11 +72,12 @@ public class CircuitPathChooser {
 	 * entry guards off, to a directory cache, fallback directory or
 	 * authority.
 	 */
-	public List<Router> chooseDirectoryPath() throws InterruptedException {
+	public List<Router> chooseDirectoryPath() throws InterruptedException, PathSelectionFailedException {
 		if(useEntryGuards && entryGuards.isUsingBridges()) {
 			final Router bridge = entryGuards.chooseDirectoryGuard();
 			if(bridge == null) {
-				throw new IllegalStateException("Failed to choose bridge for directory request");
+				// A failed build, not an unexpected exception (3.3.0)
+				throw new PathSelectionFailedException("No bridge can be used for directory requests");
 			}
 			return Arrays.asList(bridge);
 		}

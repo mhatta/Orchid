@@ -53,6 +53,8 @@ public class Bridges {
                     target.setDescriptor(descriptor);
                     synchronized(lock) {
                         bridgeRouters.add(target);
+                        retryDelay = firstRetryMs;
+                        nextRetryAt = 0;
                         lock.notifyAll();
                     }
                 }
@@ -86,6 +88,28 @@ public class Bridges {
 
     private AtomicInteger outstandingDownloadTasks;
 
+    /*
+     * When no bridge has given its descriptor (none could be reached, or no
+     * line can be used), the descriptors are asked for again after a delay
+     * that doubles up to MAX_RETRY_MS (3.3.0).  3.2.0 never asked again,
+     * and chooseRandomBridge() returned null at once, so the threads that
+     * build circuits tried again at once, for ever: a busy loop that wrote
+     * a warning each time.  Guarded by lock.
+     */
+    static final long FIRST_RETRY_MS = 5 * 1000;
+    static final long MAX_RETRY_MS = 5 * 60 * 1000;
+    private long firstRetryMs = FIRST_RETRY_MS;
+    private long retryDelay = FIRST_RETRY_MS;
+    private long nextRetryAt;
+
+    /* For tests: a shorter first delay */
+    void setFirstRetryDelay(long ms) {
+        synchronized(lock) {
+            firstRetryMs = ms;
+            retryDelay = ms;
+        }
+    }
+
     Bridges(TorConfig config, DirectoryDownloader directoryDownloader) {
         this.config = config;
         this.directoryDownloader = directoryDownloader;
@@ -95,22 +119,53 @@ public class Bridges {
         this.outstandingDownloadTasks = new AtomicInteger();
     }
 
+    /**
+     * A bridge with its descriptor, not in excluded, or null.  When no
+     * bridge has given its descriptor, this waits for the next time the
+     * descriptors are asked for (see FIRST_RETRY_MS), and returns null if
+     * that fails too: so a caller that tries again does not spin.
+     */
     BridgeRouter chooseRandomBridge(Set<Router> excluded) throws InterruptedException {
-
         synchronized(lock) {
             if(!bridgesInitialized && !bridgesInitializing) {
                     initializeBridges();
             }
-            while(!bridgesInitialized && !hasCandidates(excluded)) {
-                lock.wait();
+            awaitRound(excluded);
+            if(hasCandidates(excluded) || !bridgeRouters.isEmpty()) {
+                // A bridge, or null if the caller excluded all there are
+                return pick(excluded);
             }
-            final List<BridgeRouter> candidates = getCandidates(excluded);
-            if(candidates.isEmpty()) {
-                logger.warn("Bridges enabled but no usable bridges configured");
-                return null;
+            if(nextRetryAt == 0) {
+                nextRetryAt = System.currentTimeMillis() + retryDelay;
+                logger.warn("No bridge could be used; asking the bridges again in "+ (retryDelay / 1000) +" s");
             }
-            return candidates.get(random.nextInt(candidates.size()));
+            for(long left = nextRetryAt - System.currentTimeMillis(); nextRetryAt != 0 && left > 0
+                    && !hasCandidates(excluded); left = nextRetryAt - System.currentTimeMillis()) {
+                lock.wait(left);
+            }
+            if(!hasCandidates(excluded) && bridgesInitialized && nextRetryAt != 0) {
+                // This thread starts the next round; others wait for it
+                nextRetryAt = 0;
+                retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+                bridgesInitialized = false;
+                bridgesInitializing = true;
+                startAllDownloadTasks();
+            }
+            awaitRound(excluded);
+            return pick(excluded);
         }
+    }
+
+    /* Until the descriptors asked for have all come or failed, or a candidate is there */
+    private void awaitRound(Set<Router> excluded) throws InterruptedException {
+        while(!bridgesInitialized && !hasCandidates(excluded)) {
+            lock.wait();
+        }
+    }
+
+    private BridgeRouter pick(Set<Router> excluded) {
+        final List<BridgeRouter> candidates = getCandidates(excluded);
+        return candidates.isEmpty() ? null : candidates.get(random.nextInt(candidates.size()));
     }
 
     private boolean hasCandidates(Set<Router> excluded) {
@@ -227,7 +282,8 @@ public class Bridges {
         }
         outstandingDownloadTasks.set(tasks.size());
         for(Runnable r: tasks) {
-            final Thread thread = new Thread(r);
+            final Thread thread = new Thread(r, "Orchid bridge descriptor");
+            thread.setDaemon(true);
             thread.start();
         }
     }
