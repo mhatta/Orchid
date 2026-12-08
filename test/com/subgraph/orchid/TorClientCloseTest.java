@@ -60,14 +60,55 @@ public class TorClientCloseTest {
 		}
 	}
 
-	@Test
+	@Test(timeout = 30000)
 	public void testClosingAClientThatNeverStarted() throws Exception {
+		final Set<Thread> before = new HashSet<Thread>(Thread.getAllStackTraces().keySet());
 		final TorClient client = new TorClient();
+		final int socksPort = freePort();
+		client.enableSocksListener(socksPort);
+		// 3.2.0 returned at once here, and the connection cache's thread
+		// (not a daemon) kept the JVM from exiting
 		client.close();
 		assertTrue(client.awaitTermination(0, TimeUnit.SECONDS));
+		List<String> left = newThreads(before);
+		for(int i = 0; i < 50 && !left.isEmpty(); i++) {
+			Thread.sleep(100);
+			left = newThreads(before);
+		}
+		assertEquals("threads left after close()", new ArrayList<String>(), left);
+		// The port is free again
+		new ServerSocket(socksPort).close();
 		try {
 			client.start();
 			fail("a closed client started");
+		} catch(IllegalStateException expected) {
+		}
+	}
+
+	/* A client that is made and dropped does not keep the JVM from exiting */
+	@Test
+	public void testAClientThatIsNeverStartedHasNoUserThreads() throws Exception {
+		final Set<Thread> before = new HashSet<Thread>(Thread.getAllStackTraces().keySet());
+		final TorClient client = new TorClient();
+		try {
+			for(Thread t: Thread.getAllStackTraces().keySet()) {
+				if(t.isAlive() && !before.contains(t)) {
+					assertTrue("not a daemon: "+ t.getName(), t.isDaemon());
+				}
+			}
+		} finally {
+			client.close();
+		}
+	}
+
+	@Test
+	public void testStopBeforeStartIsFinal() throws Exception {
+		final TorClient client = new TorClient();
+		client.stop();
+		assertTrue(client.awaitTermination(5, TimeUnit.SECONDS));
+		try {
+			client.start();
+			fail("a stopped client started");
 		} catch(IllegalStateException expected) {
 		}
 	}

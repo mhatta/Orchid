@@ -62,8 +62,15 @@ public class CircuitBuildTask implements Runnable {
         } catch (TorException e) {
             circuitBuildFailed(e.getMessage());
         } catch(Exception e) {
-            circuitBuildFailed("Unexpected exception: "+ e);
-            logger.warn("Unexpected exception while building circuit: "+ e, e);
+            if(connectionCache.isClosed()) {
+                // The client stopped while the circuit was being built:
+                // the connection cache refuses new connections (3.3.0)
+                circuitBuildFailed("Orchid is stopping");
+                logger.debug("Circuit build ended by the client stopping: "+ e);
+            } else {
+                circuitBuildFailed("Unexpected exception: "+ e);
+                logger.warn("Unexpected exception while building circuit: "+ e, e);
+            }
         }
     }
 

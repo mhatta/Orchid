@@ -12,7 +12,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
@@ -22,6 +21,7 @@ import javax.net.ssl.SSLSocket;
 
 import com.subgraph.orchid.BridgeConnectionFailure;
 import com.subgraph.orchid.BridgeRouter;
+import com.subgraph.orchid.Threading;
 import com.subgraph.orchid.Connection;
 import com.subgraph.orchid.ConnectionCache;
 import com.subgraph.orchid.ConnectionFailedException;
@@ -102,7 +102,12 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
     /* Connections still in the TCP, TLS or link handshake, so that they can be closed too. */
     private final Set<ConnectionImpl> pendingConnections = Collections.newSetFromMap(new ConcurrentHashMap<ConnectionImpl, Boolean>());
     private final ConnectionSocketFactory factory = new ConnectionSocketFactory();
-    private final ScheduledExecutorService scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
+    /*
+     * Daemon threads (3.3.0): the idle check is scheduled when the cache is
+     * made, so a client that is made and never started or stopped must not
+     * keep the JVM from exiting.
+     */
+    private final ScheduledExecutorService scheduledExecutor = Threading.newSingleThreadScheduledPool("Orchid connection cache");
 
     private final TorConfig config;
     private final TorInitializationTracker initializationTracker;

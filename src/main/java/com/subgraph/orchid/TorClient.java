@@ -108,10 +108,14 @@ public class TorClient implements AutoCloseable {
      * and serve the dashboard as well).  Streams in use fail.  It returns
      * without waiting for the threads: see {@link #awaitTermination(long,
      * TimeUnit)} and {@link #close()}.  A stopped client cannot be started
-     * again.  Nothing happens if the client was not started or is stopped.
+     * again.  A client that was never started is stopped too (since 3.3.0):
+     * what it holds from its construction, such as the thread that closes
+     * idle connections and ports added with {@link #enableSocksListener(int)},
+     * is released, and it cannot be started.  Nothing happens if the client
+     * is stopped.
      */
     public synchronized void stop() {
-        if(!isStarted || isStopped) {
+        if(isStopped) {
             return;
         }
         try {
@@ -146,9 +150,6 @@ public class TorClient implements AutoCloseable {
             if(!isStopped) {
                 return false;
             }
-            if(!isStarted) {
-                return true;
-            }
         }
         final long deadline = System.currentTimeMillis() + unit.toMillis(timeout);
         boolean ended = socksListener.awaitTermination(remaining(deadline));
@@ -166,20 +167,16 @@ public class TorClient implements AutoCloseable {
 
     /**
      * {@link #stop()} the client and wait up to 10 seconds for its threads
-     * to end, for try-with-resources.  A client that was never started
-     * cannot be started after this.  If the thread is interrupted while
-     * waiting, close() returns with the interrupt status set.
+     * to end, for try-with-resources.  A client that was never started is
+     * closed as well (since 3.3.0; 3.2.0 returned at once and left the
+     * thread that closes idle connections running) and cannot be started
+     * after this.  If the thread is interrupted while waiting, close()
+     * returns with the interrupt status set.
      *
      * @since 3.2.0
      */
     @Override
     public void close() {
-        synchronized (this) {
-            if(!isStarted) {
-                isStopped = true;
-                return;
-            }
-        }
         stop();
         try {
             if(!awaitTermination(CLOSE_WAIT_MS, TimeUnit.MILLISECONDS)) {

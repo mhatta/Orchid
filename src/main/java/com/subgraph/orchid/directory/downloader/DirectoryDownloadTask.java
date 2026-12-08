@@ -237,6 +237,21 @@ public class DirectoryDownloadTask implements Runnable {
             return config.getUseMicrodescriptors() != AutoBoolValue.FALSE;
     }
 
+    /*
+     * A download that failed: a warning, unless the client is stopping, when
+     * downloads fail because their circuits and connections are closed
+     * under them (debug only).
+     */
+    private void failed(String message, Exception e) {
+        if(isStopped) {
+            logger.debug(message);
+        } else if(e != null) {
+            logger.warn(message, e);
+        } else {
+            logger.warn(message);
+        }
+    }
+
     class DownloadConsensusTask implements Runnable {
         public void run() {
             boolean succeeded = false;
@@ -248,7 +263,7 @@ public class DirectoryDownloadTask implements Runnable {
                 directory.addConsensusDocument(consensus, false);
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
-                logger.warn("Failed to download current consensus document: "+ e.getMessage());
+                failed("Failed to download current consensus document: "+ e.getMessage(), null);
             } finally {
                 isDownloadingConsensus = false;
                 if(succeeded) {
@@ -277,7 +292,7 @@ public class DirectoryDownloadTask implements Runnable {
                 }
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
-                logger.warn("Failed to download router descriptors: "+ e.getMessage());
+                failed("Failed to download router descriptors: "+ e.getMessage(), null);
             } finally {
                 outstandingDescriptorTasks.decrementAndGet();
                 if(succeeded) {
@@ -297,7 +312,7 @@ public class DirectoryDownloadTask implements Runnable {
                 directory.storeCertificates();
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
-                logger.warn("Failed to download key certificates: "+ e.getMessage(), e);
+                failed("Failed to download key certificates: "+ e.getMessage(), e);
             } finally {
                 isDownloadingCertificates = false;
                 if(succeeded) {
