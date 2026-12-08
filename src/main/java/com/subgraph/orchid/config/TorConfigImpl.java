@@ -151,6 +151,9 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setDataDirectory(File directory) {
+        if(directory != null) {
+            oneLine("DataDirectory", directory.getPath());
+        }
         this.dataDirectory = directory;
     }
 
@@ -274,7 +277,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setExcludeNodes(List<String> nodes) {
-        excludedNodes = nodes;
+        excludedNodes = oneLine("ExcludeNodes", nodes);
     }
 
     @Override
@@ -284,7 +287,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setExcludeExitNodes(List<String> nodes) {
-        excludedExitNodes = nodes;
+        excludedExitNodes = oneLine("ExcludeExitNodes", nodes);
     }
 
     @Override
@@ -294,7 +297,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setExitNodes(List<String> nodes) {
-        exitNodes = nodes;
+        exitNodes = oneLine("ExitNodes", nodes);
     }
 
     @Override
@@ -304,7 +307,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setEntryNodes(List<String> nodes) {
-        entryNodes = nodes;
+        entryNodes = oneLine("EntryNodes", nodes);
     }
 
     @Override
@@ -354,7 +357,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setSocksListenAddress(String address) {
-        socksListenAddress = address;
+        socksListenAddress = oneLine("SocksListenAddress", address);
     }
 
     @Override
@@ -364,7 +367,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setSocksPassword(String password) {
-        socksPassword = password;
+        socksPassword = oneLine("SocksPassword", password);
     }
 
     @Override
@@ -386,6 +389,8 @@ public class TorConfigImpl implements TorConfig {
             if(name == null || name.isEmpty()) {
                 throw new IllegalArgumentException("A password profile needs a name");
             }
+            oneLine("A password profile's name", name);
+            oneLine("The password of a profile", password);
             if(password == null || password.isEmpty()) {
                 throw new IllegalArgumentException("The password of profile "+ name +" is empty");
             }
@@ -509,6 +514,9 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void setGeoipFile(File file) {
+        if(file != null) {
+            oneLine("GeoipFile", file.getPath());
+        }
         geoipFile = file;
     }
 
@@ -641,7 +649,7 @@ public class TorConfigImpl implements TorConfig {
 
     @Override
     public void addBridge(String bridgeLine) {
-        bridgeLines.add(TorConfigBridgeLine.parse(bridgeLine));
+        bridgeLines.add(TorConfigBridgeLine.parse(oneLine("A bridge line", bridgeLine)));
     }
 
     @Override
@@ -655,4 +663,32 @@ public class TorConfigImpl implements TorConfig {
     }
 
     private final Map<String, Transport> transports = new ConcurrentHashMap<String, Transport>();
+
+    /*
+     * B3 (3.3.0): a value with a line break would become a line of its own,
+     * another option, in the file TorConfigProperties.writeTorrc() writes
+     * and applyTorrc() reads back ("x\nUseBridges 0").  Such a value comes
+     * from a pasted setting, not from Tor's syntax, and is refused here, as
+     * NUL, which no option can hold either.
+     */
+    static String oneLine(String what, String value) {
+        if(value != null) {
+            for(int i = 0; i < value.length(); i++) {
+                final char c = value.charAt(i);
+                if(c == '\n' || c == '\r' || c == 0) {
+                    throw new IllegalArgumentException(what +" holds a line break or a NUL character");
+                }
+            }
+        }
+        return value;
+    }
+
+    static List<String> oneLine(String what, List<String> values) {
+        if(values != null) {
+            for(String v: values) {
+                oneLine(what, v);
+            }
+        }
+        return values;
+    }
 }

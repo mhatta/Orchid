@@ -263,11 +263,28 @@ public final class TorConfigProperties {
      * {@link #applyTorrc(TorConfig, Reader)} reads back: each option after
      * its description as a comment, and one "Bridge" line per bridge.  With
      * <code>all</code> false, only the options that differ from their
-     * defaults.  The file holds the secrets of the configuration.
+     * defaults.  The file holds the secrets of the configuration (bridges,
+     * SOCKS passwords): create it readable by its owner only (mode 600, or
+     * PosixFilePermissions "rw-------").
+     *
+     * <p>A value with a line break or a NUL character is refused with an
+     * IllegalArgumentException (since 3.3.0), since read back it would be
+     * another option; TorConfigImpl refuses such values when they are set.
+     * Nothing is written then.</p>
      *
      * @since 3.2.0
      */
     public static void writeTorrc(TorConfig config, Writer out, boolean all) throws IOException {
+        // Checked first, so that a refused configuration writes nothing
+        for(Option o: OPTIONS) {
+            if(o.getName().equals("Bridge")) {
+                for(TorConfigBridgeLine b: config.getBridges()) {
+                    TorConfigImpl.oneLine("A bridge line", b.toLine());
+                }
+            } else {
+                TorConfigImpl.oneLine(o.getName(), o.getValue(config));
+            }
+        }
         for(Option o: OPTIONS) {
             if(!all && o.isDefault(config)) {
                 continue;

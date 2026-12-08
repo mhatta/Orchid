@@ -165,4 +165,54 @@ public class TorConfigPropertiesTest {
 		}
 		throw new AssertionError(name);
 	}
+
+	/* B3 (3.3.0): a line break in a value would be another option when the torrc is read back */
+	@Test
+	public void testLineBreaksAreRefused() throws Exception {
+		final TorConfigImpl c = new TorConfigImpl();
+		for(String bad: new String[] { "secret\nUseBridges 0", "secret\r", "a\u0000b" }) {
+			try {
+				c.setSocksPassword(bad);
+				org.junit.Assert.fail("accepted "+ bad);
+			} catch(IllegalArgumentException expected) {
+				org.junit.Assert.assertFalse(expected.getMessage(), expected.getMessage().contains("secret"));
+			}
+		}
+		try {
+			c.setExitNodes(java.util.Arrays.asList("{de}", "{nl}\nStrictNodes 0"));
+			org.junit.Assert.fail("accepted a node list with a line break");
+		} catch(IllegalArgumentException expected) {
+		}
+		try {
+			c.setSocksListenAddress("127.0.0.1\nSocksListenAddress 0.0.0.0");
+			org.junit.Assert.fail("accepted an address with a line break");
+		} catch(IllegalArgumentException expected) {
+		}
+		try {
+			c.setSocksPasswords(java.util.Collections.singletonMap("p", "x\ny"));
+			org.junit.Assert.fail("accepted a profile password with a line break");
+		} catch(IllegalArgumentException expected) {
+		}
+		// Values without line breaks are unchanged
+		c.setSocksPassword("pass word");
+		org.junit.Assert.assertEquals("pass word", c.getSocksPassword());
+	}
+
+	/* A TorConfig of another implementation is checked when it is written */
+	@Test
+	public void testWriteTorrcRefusesLineBreaks() throws Exception {
+		final TorConfigImpl c = new TorConfigImpl() {
+			@Override
+			public String getSocksPassword() {
+				return "x\nUseBridges 0";
+			}
+		};
+		final java.io.StringWriter w = new java.io.StringWriter();
+		try {
+			TorConfigProperties.writeTorrc(c, w, true);
+			org.junit.Assert.fail("wrote a value with a line break");
+		} catch(IllegalArgumentException expected) {
+		}
+		org.junit.Assert.assertEquals("", w.toString());
+	}
 }
