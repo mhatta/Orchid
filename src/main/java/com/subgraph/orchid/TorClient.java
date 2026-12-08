@@ -464,8 +464,15 @@ public class TorClient implements AutoCloseable {
      * literal is answered at once.  Internal addresses and names (localhost)
      * are refused, as for streams (ClientRejectInternalAddress).
      *
+     * <p>Since 3.3.0, internal addresses in the exit's answer (loopback,
+     * private, link-local, unique local and the like, IPv4-mapped ones
+     * included) are dropped, as C tor does: a site could otherwise make
+     * its name point into this device or its LAN.  Except on a test network
+     * ({@link TorConfig#getTestingTorNetwork()}).
+     *
      * @throws OpenFailedException if the name does not exist, no exit could
-     *         look it up, or it is an onion address (which has none).
+     *         look it up, the exit answered with internal addresses only, or
+     *         it is an onion address (which has none).
      * @throws TimeoutException after <code>timeoutMillis</code>.
      * @since 3.2.0
      */

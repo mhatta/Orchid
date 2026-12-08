@@ -241,4 +241,25 @@ public class ResolveTest {
 			assertTrue(e.getCause() instanceof OpenFailedException);
 		}
 	}
+
+	private static byte[] v6(String text) {
+		return com.subgraph.orchid.data.IPv6Address.createFromString(text).getAddressBytes();
+	}
+
+	/* B1 (3.3.0): internal addresses in an exit's answer are dropped, as C tor does */
+	@Test
+	public void testInternalAnswersAreDropped() {
+		final byte[] loopback = { 127, 0, 0, 1 };
+		final byte[] lan = { (byte) 192, (byte) 168, 1, 1 };
+		final byte[] cgnat = { 100, 64, 0, 1 };
+		final byte[] publicV4 = { 93, (byte) 184, (byte) 216, 34 };
+		final java.util.List<byte[]> answers = java.util.Arrays.asList(loopback, lan, cgnat, publicV4,
+				v6("::1"), v6("fd00::1"), v6("fe80::1"), v6("::ffff:10.0.0.1"), v6("2606:4700:4700::1111"));
+		final List<byte[]> kept = CircuitManagerImpl.keepPublicAnswers(answers, false);
+		assertEquals(2, kept.size());
+		assertArrayEquals(publicV4, kept.get(0));
+		assertArrayEquals(v6("2606:4700:4700::1111"), kept.get(1));
+		// A test network (chutney) answers with 127.0.0.1: kept there
+		assertEquals(answers.size(), CircuitManagerImpl.keepPublicAnswers(answers, true).size());
+	}
 }

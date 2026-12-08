@@ -837,11 +837,40 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		checkClientProtocols();
 		checkIsolationGroupLimit(isolationKey);
 		final ResolveAnswer answer = pendingExitStreams.resolve(name, isolationKey, timeoutMillis);
+		final List<byte[]> kept = keepPublicAnswers(answer.getAddresses(), config.getTestingTorNetwork());
+		if(kept.isEmpty() && !answer.getAddresses().isEmpty()) {
+			throw new OpenFailedException("The exit answered "+ forLogging(name) +" with internal addresses only");
+		}
 		final List<InetAddress> addresses = new ArrayList<InetAddress>();
-		for(byte[] a: answer.getAddresses()) {
+		for(byte[] a: kept) {
 			addresses.add(addressOf(name, a));
 		}
 		return new ResolveResult(name, addresses, answer.getTtl());
+	}
+
+	/*
+	 * The addresses of an exit's answer that are not internal (3.3.0).  A
+	 * site can make its name resolve to 127.0.0.1 or 192.168.1.1 (DNS
+	 * rebinding), and an application that connects to the answer outside
+	 * Tor would reach this device or its LAN.  C tor drops such answers
+	 * (TestingClientDNSRejectInternalAddresses, on except on test networks;
+	 * for IPv6 since tor bug 8475), and so does Orchid now, with the test
+	 * of ClientRejectInternalAddresses (isInternalAddress), IPv4-mapped
+	 * addresses as the IPv4 address they carry.  When the answer had only
+	 * internal addresses, the lookup fails, as in C tor.  On a test network
+	 * every relay is on 127.0.0.1 and the answers are kept.
+	 */
+	static List<byte[]> keepPublicAnswers(List<byte[]> answers, boolean testingTorNetwork) {
+		final List<byte[]> kept = new ArrayList<byte[]>();
+		for(byte[] a: answers) {
+			final boolean internal = (a.length == 4)
+					? isInternalAddress(new IPv4Address(((a[0] & 0xFF) << 24) | ((a[1] & 0xFF) << 16) | ((a[2] & 0xFF) << 8) | (a[3] & 0xFF)))
+					: isInternalAddress(IPv6Address.fromBytes(a));
+			if(testingTorNetwork || !internal) {
+				kept.add(a);
+			}
+		}
+		return kept;
 	}
 
 	/* An InetAddress made from bytes, carrying the name: no lookup, ever */
