@@ -95,13 +95,21 @@ public class RouterDescriptorImpl implements RouterDescriptor {
     /*
      * Happy Families (proposal 321, dir-spec "family-cert"): each
      * certificate must be of type 0x0C, certify the router's Ed25519
-     * identity, be signed by the family key it carries, and be unexpired.
-     * The family IDs are "ed25519:" and that key in base64 without
-     * padding, as in microdescriptors.  As in Tor, one bad certificate
-     * makes the descriptor invalid.  Since 3.2.0; before, family-cert was
-     * skipped as an unknown item.
+     * identity, and be signed by the family key it carries.  The family IDs
+     * are "ed25519:" and that key in base64 without padding, as in
+     * microdescriptors.  As in Tor, one bad certificate makes the
+     * descriptor invalid.  Since 3.2.0; before, family-cert was skipped as
+     * an unknown item.
+     *
+     * The expiration is not checked (B4, 3.3.0), as in Tor
+     * (check_one_family_cert() in routerparse.c checks the signature with
+     * "now" 0 and only notes the expiration, which nothing uses, as of
+     * 0.4.9.11).  3.2.0 refused a descriptor with an expired certificate,
+     * so a bridge whose operator let the family certificate expire could be
+     * used by every client but Orchid; and the family it names still counts,
+     * as for Tor, in keeping two relays of one operator out of a circuit.
      */
-    boolean verifyFamilyCerts(long nowSeconds) {
+    boolean verifyFamilyCerts() {
         if(familyCerts.isEmpty()) {
             return true;
         }
@@ -116,7 +124,7 @@ public class RouterDescriptorImpl implements RouterDescriptor {
             } catch (RuntimeException e) {
                 return false;
             }
-            if(!cert.isValid(CERT_TYPE_FAMILY_V_IDENTITY, null, nowSeconds)
+            if(!cert.isValid(CERT_TYPE_FAMILY_V_IDENTITY, null, Long.MIN_VALUE)
                     || !Arrays.equals(cert.getCertifiedKey(), ed25519Identity)) {
                 return false;
             }

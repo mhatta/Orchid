@@ -210,7 +210,7 @@ public class RouterDescriptorParser implements DocumentParser<RouterDescriptor> 
 			fieldParser.logWarn("Signature failed for router: " + currentDescriptor.getNickname());
 			return false;
 		}
-		if(!currentDescriptor.verifyFamilyCerts(System.currentTimeMillis() / 1000)) {
+		if(!currentDescriptor.verifyFamilyCerts()) {
 			resultHandler.documentInvalid(currentDescriptor, "Bad family-cert.");
 			fieldParser.logWarn("Bad family-cert for router: " + currentDescriptor.getNickname());
 			return false;

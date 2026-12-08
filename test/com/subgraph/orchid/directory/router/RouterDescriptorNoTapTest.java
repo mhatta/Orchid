@@ -154,10 +154,13 @@ public class RouterDescriptorNoTapTest {
 				d.getFamilyIds());
 		assertTrue(parse(descriptor(false, "", master)).getFamilyIds().isEmpty());
 
+		// B4 (3.3.0): an expired certificate is accepted and its family counts, as in Tor
+		final RouterDescriptor expired = parse(descriptor(false, familyCert(family1, relay.publicKey, 1000, 0x0C), master));
+		assertEquals(new HashSet<String>(Arrays.asList("ed25519:"+ noPad(family1.publicKey))), expired.getFamilyIds());
+
 		final Ed25519TestSigner other = Ed25519TestSigner.random(rng);
 		for(String bad: new String[] {
 				familyCert(family1, other.publicKey, FUTURE_HOURS, 0x0C),     // another relay's identity
-				familyCert(family1, relay.publicKey, 1000, 0x0C),             // expired
 				familyCert(family1, relay.publicKey, FUTURE_HOURS, 0x04),     // wrong type
 				"family-cert\n-----BEGIN FAMILY CERT-----\nAQwABvz+AY3cyRAYVfDI2pS7wrmc3ZJyBHSFRQ6xmBtMs5GtxOwkAQAgBADf6o1L\n-----END FAMILY CERT-----\n" }) {
 			assertFalse(isAccepted(descriptor(false, familyCert(family2, relay.publicKey, FUTURE_HOURS, 0x0C) + bad, master)));
