@@ -1,11 +1,19 @@
 # The chutney network of Orchid's integration check (see doc/CHUTNEY.md):
-# authorities, exits for the streams of the check, and an onion service.
+# authorities, exits for the streams of the check, an onion service, and a
+# bridge with obfs4 (obfs4proxy, or lyrebird named obfs4proxy) and the
+# bridge authority it publishes to.  With a bridge authority, chutney names
+# the directory authorities in AlternateDirAuthority lines.
 # Orchid is the client.  Tor needs at least 5 relays to build onion service
 # circuits (a path of 3, a rendezvous point and an introduction point).
 Authority = Node(tag="a", authority=1, relay=1, torrc="authority.tmpl")
 ExitRelay = Node(tag="r", relay=1, exit=1, torrc="relay.tmpl")
 HS = Node(tag="h", hs=1, torrc="hs-v3.tmpl")
+BridgeAuthority = Node(tag="ba", authority=1, bridgeauthority=1, relay=1,
+                       torrc="bridgeauthority.tmpl")
+Bridge = Node(tag="br", bridge=1, pt_bridge=1, relay=1, pt_transport="obfs4",
+              torrc="bridge-obfs4.tmpl")
 
-NODES = Authority.getN(4) + ExitRelay.getN(2) + HS.getN(1)
+NODES = Authority.getN(4) + BridgeAuthority.getN(1) + ExitRelay.getN(2) + \
+    HS.getN(1) + Bridge.getN(1)
 
 ConfigureNodes(NODES)

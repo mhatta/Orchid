@@ -18,18 +18,24 @@ The CI runs it on every push (the `chutney` job of
 * a name lookup by an exit (`TorClient#resolve()`, RELAY_RESOLVE),
 * a stream to the network's onion service, which chutney forwards to the
   echo server,
-* that `close()` leaves no thread behind.
+* that `close()` leaves no thread behind,
+* a second client that may use only the network's obfs4 bridge: it
+  bootstraps through the bridge with Orchid's own obfs4 (3.3.0) and reaches
+  the echo server.
 
-The network is `tools/chutney/orchid`: four authorities, two exits and an
-onion service.
+The network is `tools/chutney/orchid`: four authorities, a bridge
+authority, two exits, an onion service and a bridge with obfs4.  With a
+bridge authority, chutney names the directory authorities in
+`AlternateDirAuthority` lines; `ChutneyCheck` reads those too.
 
 ## Running it
 
-You need `tor` and `tor-gencert` (Debian and Ubuntu: `apt install tor`),
-a copy of chutney, and Python 3.  chutney still imports `asyncore`,
-`asynchat` and `cgitb`, which current Pythons lack; install
-`pyasyncore pyasynchat legacy-cgi` with pip (in a venv) on Python 3.12 and
-later.
+You need `tor` and `tor-gencert`, and `obfs4proxy` for the bridge (Debian
+and Ubuntu: `apt install tor obfs4proxy`; lyrebird works too, installed or
+linked as `obfs4proxy`), a copy of chutney, and Python 3.  chutney still
+imports `asyncore`, `asynchat` and `cgi`, which current Pythons lack;
+install them with pip, in a venv, from the pinned list:
+`pip install --require-hashes -r tools/chutney/requirements.txt`.
 
 ```
 git clone https://github.com/torproject/chutney.git ../chutney
@@ -37,7 +43,9 @@ tools/chutney/run.sh ../chutney
 ```
 
 `run.sh` configures and starts the network, waits until its directory is
-published, runs `gradle chutneyCheck` and stops the network.  On a machine
+published, runs `gradle chutneyCheck` and stops the network.  It turns off
+tor's sandbox (`CHUTNEY_TOR_SANDBOX=0`), which refuses the bridge's managed
+obfs4proxy.  On a machine
 without IPv6, where tor cannot listen on "OrPort 5000", set
 `CHUTNEY_IPV4_ONLY=1`.  `GRADLE` names another gradle than `./gradlew`.
 

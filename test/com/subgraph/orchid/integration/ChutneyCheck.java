@@ -40,8 +40,11 @@ import com.subgraph.orchid.TorConfig;
  * resolve a name.  If the network has an onion service (a node with
  * hidden_service/hostname, as in tools/chutney/orchid), it reaches the
  * same echo server through it: chutney's onion services forward port
- * 5858 to 127.0.0.1:4747.  Last, close() must leave no thread behind.
- * Exit status 0 if all passed.
+ * 5858 to 127.0.0.1:4747.  Then close() must leave no thread behind.
+ * Last, if the network has an obfs4 bridge (a node with
+ * pt_state/obfs4_bridgeline.txt, as in tools/chutney/orchid), a second
+ * client bootstraps through that bridge alone, with Orchid's own obfs4
+ * (3.3.0), and reaches the echo server.  Exit status 0 if all passed.
  */
 public final class ChutneyCheck {
 	private static final Charset ASCII = Charset.forName("US-ASCII");
@@ -124,11 +127,111 @@ public final class ChutneyCheck {
 			}
 		}
 		check("threads ended", client.awaitTermination(0, TimeUnit.SECONDS));
+
+		final String bridgeLine = readObfs4BridgeLine(new File(args[0]));
+		if(bridgeLine != null) {
+			ok &= checkObfs4Bridge(bridgeLine);
+		} else {
+			log("no obfs4 bridge in the network");
+		}
 		log(ok ? "all passed" : "failed");
 		System.exit(ok ? 0 : 1);
 	}
 
-	/* "DirAuthority nick ..." of a node's torrc, as "authority nick ..." */
+	/*
+	 * A client that may use only the obfs4 bridge: its first hop is the
+	 * bridge, reached through obfs4proxy on the bridge's side and Orchid's
+	 * Obfs4Transport on this side.
+	 */
+	private static boolean checkObfs4Bridge(String bridgeLine) throws Exception {
+		final File data = File.createTempFile("orchid-chutney-obfs4", "");
+		data.delete();
+		final EchoServer echo = new EchoServer(0);
+		final TorClient client = new TorClient();
+		try {
+			final TorConfig config = client.getConfig();
+			config.setDataDirectory(data);
+			config.setEnforceDistinctSubnets(false);
+			config.setClientRejectInternalAddress(false);
+			config.setSafeLogging(false);
+			config.setTestingTorNetwork(true);
+			config.setUseBridges(true);
+			config.addBridge(bridgeLine);
+			client.start();
+			client.waitUntilReady(BOOTSTRAP_TIMEOUT_MS);
+			log("bootstrapped through the obfs4 bridge");
+			check("stream through the obfs4 bridge",
+					echoThrough(client.getSocketFactory().createSocket("127.0.0.1", echo.port())));
+		} finally {
+			client.close();
+			echo.close();
+		}
+		check("threads ended (obfs4 client)", client.awaitTermination(0, TimeUnit.SECONDS));
+		return true;
+	}
+
+	/*
+	 * "obfs4 127.0.0.1:PORT FINGERPRINT cert=... iat-mode=0" of the first
+	 * node with obfs4: the cert from obfs4proxy's state directory, the
+	 * address from the ServerTransportListenAddr of its torrc, the
+	 * fingerprint from its fingerprint file.  Null if there is none.
+	 */
+	static String readObfs4BridgeLine(File nodes) throws IOException {
+		final File[] dirs = nodes.listFiles();
+		if(dirs == null) {
+			return null;
+		}
+		Arrays.sort(dirs);
+		for(File d: dirs) {
+			final File line = new File(d, "pt_state/obfs4_bridgeline.txt");
+			if(!line.isFile()) {
+				continue;
+			}
+			String cert = null;
+			for(String l: readLines(line)) {
+				final java.util.regex.Matcher m = java.util.regex.Pattern.compile(".*<FINGERPRINT> (cert=\\S+ iat-mode=\\d)").matcher(l);
+				if(!l.startsWith("#") && m.matches()) {
+					cert = m.group(1);
+				}
+			}
+			String address = null;
+			for(String l: readLines(new File(d, "torrc"))) {
+				if(l.startsWith("ServerTransportListenAddr obfs4 ")) {
+					address = l.substring("ServerTransportListenAddr obfs4 ".length()).trim();
+				}
+			}
+			String fingerprint = null;
+			for(String l: readLines(new File(d, "fingerprint"))) {
+				final String[] f = l.trim().split(" ");
+				if(f.length == 2) {
+					fingerprint = f[1];
+				}
+			}
+			if(cert != null && address != null && fingerprint != null) {
+				return "obfs4 "+ address +" "+ fingerprint +" "+ cert;
+			}
+		}
+		return null;
+	}
+
+	private static List<String> readLines(File f) throws IOException {
+		final List<String> lines = new ArrayList<String>();
+		if(!f.isFile()) {
+			return lines;
+		}
+		final BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), ASCII));
+		try {
+			String line;
+			while((line = r.readLine()) != null) {
+				lines.add(line);
+			}
+		} finally {
+			r.close();
+		}
+		return lines;
+	}
+
+	/* "DirAuthority nick ..." (or AlternateDirAuthority) of a node's torrc, as "authority nick ..." */
 	static List<String> readAuthorities(File nodes) throws IOException {
 		final File[] dirs = nodes.listFiles();
 		if(dirs == null) {
@@ -145,8 +248,9 @@ public final class ChutneyCheck {
 			try {
 				String line;
 				while((line = r.readLine()) != null) {
-					if(line.startsWith("DirAuthority ")) {
-						list.add("authority "+ line.substring("DirAuthority ".length()).trim());
+					// AlternateDirAuthority when the network has a bridge authority
+					if(line.startsWith("DirAuthority ") || line.startsWith("AlternateDirAuthority ")) {
+						list.add("authority "+ line.substring(line.indexOf(' ') + 1).trim());
 					}
 				}
 			} finally {

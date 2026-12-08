@@ -38,6 +38,13 @@ jobs:
           # checksums (the default in v4, stated so that it stays on).
           validate-wrappers: true
 
+      # For Obfs4ProxyInteropTest, which runs Orchid's obfs4 against
+      # obfs4proxy (and is skipped where it is not installed)
+      - name: Install obfs4proxy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y obfs4proxy
+
       - name: Build and run tests
         run: ./gradlew build fatJar --no-daemon
 
@@ -90,7 +97,8 @@ jobs:
 
   # Orchid against a Tor test network made by chutney (doc/CHUTNEY.md):
   # streams through an exit (Orchid's API, SOCKS, HTTP CONNECT), a name
-  # lookup, an onion service, and close().
+  # lookup, an onion service, close(), and a client that uses only the
+  # network's obfs4 bridge.
   chutney:
     name: Chutney test network
     runs-on: ubuntu-latest
@@ -115,13 +123,13 @@ jobs:
       - name: Install Tor and chutney
         run: |
           sudo apt-get update
-          sudo apt-get install -y tor
+          sudo apt-get install -y tor obfs4proxy
           sudo systemctl stop tor || true
           git clone --quiet https://github.com/torproject/chutney.git "$RUNNER_TEMP/chutney"
           git -C "$RUNNER_TEMP/chutney" checkout --quiet "$CHUTNEY_COMMIT"
-          # asyncore, asynchat and cgitb are gone from current Pythons
+          # asyncore, asynchat and cgi are gone from current Pythons; pinned with hashes (B6)
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyasyncore pyasynchat legacy-cgi
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes -r tools/chutney/requirements.txt
 
       - name: Run Orchid against chutney
         run: PATH="$RUNNER_TEMP/venv/bin:$PATH" tools/chutney/run.sh "$RUNNER_TEMP/chutney"
