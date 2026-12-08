@@ -43,12 +43,13 @@ and `TorClient#getMissingRequiredProtocols()` says what is missing).
 
 Where plain bridges are blocked, Orchid reaches bridges through
 **WebTunnel** (since 3.0.0), the pluggable transport that looks like a visit
-to a web site; see [Bridges](#bridges) below.
+to a web site, and **obfs4** (since 3.3.0), which looks like random bytes,
+both in pure Java; see [Bridges](#bridges) below.
 
 Orchid does not yet speak some newer parts of the protocol that Tor and Arti
 use: conflux and proof of work for onion services; and of the pluggable
-transports it has only WebTunnel (others can be plugged in through
-`com.subgraph.orchid.transport.Transport`).  Relays and network observers can
+transports it has WebTunnel and obfs4, not Snowflake or meek (others can be
+plugged in through `com.subgraph.orchid.transport.Transport`).  Relays and network observers can
 therefore tell an Orchid client from a Tor client, and there are far fewer
 Orchid users to blend in with: the anonymity set is smaller than Tor's.  Use
 Tor Browser where that matters.
@@ -191,7 +192,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:3.2.0'
+    implementation 'org.mhatta:orchid:3.3.0'
 }
 ```
 
@@ -199,7 +200,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>3.2.0</version>
+  <version>3.3.0</version>
 </dependency>
 ```
 
@@ -233,7 +234,10 @@ Since 3.2.0 a configuration can be written back in the same form,
 the defaults) or `writeTorrc(config, writer, true)`, and
 `TorConfigProperties.getOptions()` describes each option, with its name, a
 one-sentence description, its default, and whether it is a secret to mask
-(bridge lines, the SOCKS password), for a settings page.
+(bridge lines, the SOCKS password), for a settings page.  The file holds
+those secrets: make it readable by its owner only.  Since 3.3.0 a value
+with a line break, which would come back as another option, is refused,
+both when it is set and when it is written.
 
 `TorConfig#addBridge(String)` takes a bridge line as BridgeDB gives it,
 transport and arguments included (see [Bridges](#bridges)).  The sockets of
@@ -256,6 +260,10 @@ its caller gave up serves the next stream.
 exit relay for the addresses of a name (RELAY_RESOLVE), so that the name
 never reaches the local DNS, and the SOCKS port answers Tor's RESOLVE
 command (0xF0) the same way.  Address literals are answered without asking.
+Since 3.3.0, internal addresses in the exit's answer (127.0.0.1,
+192.168.0.0/16, ::1, fc00::/7 and the like) are dropped, as Tor drops
+them, so that a site cannot point its name into the device or its LAN; an
+answer of internal addresses only is a failed lookup.
 
 Since 3.2.0 streams can go to IPv6 addresses (`"[2001:db8::1]"`, SOCKS 5
 addresses of type 4, `CONNECT [2001:db8::1]:443`) through exits whose IPv6
@@ -272,7 +280,8 @@ stops every thread of the client; `awaitTermination(timeout, unit)` waits
 for the threads to end.  `TorClient` is `AutoCloseable` since 3.2.0:
 `close()` does both, waiting up to 10 seconds, for try-with-resources and
 for applications that start and stop clients repeatedly.  A stopped client
-cannot be started again; create a new one.
+cannot be started again; create a new one.  A client that was never started
+can be closed as well (since 3.3.0; 3.2.0 left a thread of it running).
 
 ### Logging
 
@@ -304,6 +313,8 @@ config.setUseBridges(true);
 config.addBridge("192.0.2.1:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E");
 config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E "
         + "url=https://example.com/secret-path ver=0.0.1");
+config.addBridge("obfs4 192.0.2.2:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E "
+        + "cert=... iat-mode=0");
 ```
 
 * **Plain bridges** are reached directly, over IPv4.
@@ -322,8 +333,19 @@ config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B
   current root, say), or another resolver (DNS over HTTPS, say; since
   3.1.0), register `new WebTunnelTransport(trustManager, resolver)` with
   `TorConfig#registerTransport()`.
-* **Other transports** (obfs4, Snowflake, meek) are not built in: their
-  bridges are skipped with a warning, unless the application registers a
+* **obfs4 bridges** (since 3.3.0) are reached through
+  `com.subgraph.orchid.transport.obfs4.Obfs4Transport`, built in and in pure
+  Java: the handshake hides its keys with Elligator 2, the frames are
+  encrypted (NaCl secretbox) and their lengths masked, and the padding
+  follows the distribution the bridge seeds, as with obfs4proxy and
+  lyrebird; `iat-mode=1` and `2` add their timing.  `cert=` and `iat-mode=`
+  are required, as in the reference client.  It is tested against
+  obfs4proxy (unit tests, and a bridge of the chutney network).  obfs4 hides
+  what the connection is, not that it is there: a censor that allows only
+  protocols it recognizes can still block it, and bridges handed out
+  publicly are enumerated and blocked in some countries.
+* **Other transports** (Snowflake, meek) are not built in: their bridges
+  are skipped with a warning, unless the application registers a
   `Transport` for them.
 * **Lines that cannot work are left out** when they are loaded, with a
   warning: a transport that is not registered, or a WebTunnel line without
@@ -339,6 +361,12 @@ config.addBridge("webtunnel [2001:db8::1]:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B
   transport, the connection, the transport, a timeout, the link
   handshake), without addresses, so that an application can tell the user
   what to try.
+* **When no bridge can be reached**, Orchid asks the bridges for their
+  descriptors again after 5 seconds, then after twice as long each time, up
+  to 5 minutes (since 3.3.0; 3.2.0 gave up on them, and its circuit
+  builders retried without a pause).  When no directory can be reached at
+  all, the consensus and descriptors are asked for again every five
+  seconds (since 3.3.0; 3.1.1 and 3.2.0 asked again at once, in a loop).
 
 ### Traffic counters
 
