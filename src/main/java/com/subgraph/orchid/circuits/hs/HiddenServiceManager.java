@@ -17,6 +17,7 @@ import java.util.concurrent.TimeoutException;
 import com.subgraph.orchid.ConsensusDocument;
 import com.subgraph.orchid.Directory;
 import com.subgraph.orchid.HiddenServiceCircuit;
+import com.subgraph.orchid.IsolationLimitException;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
@@ -160,7 +161,8 @@ public class HiddenServiceManager {
             } else {
                 // One rendezvous circuit per isolation key, as many as for exit streams.
                 if(isolationKey != null && hs.pruneAndCountIsolationKeys() >= CircuitManagerImpl.MAX_ISOLATION_GROUPS) {
-                    throw new OpenFailedException("Too many isolated streams open to "+ hs.getOnionAddressForLogging() +" at once");
+                    throw new IsolationLimitException("Too many isolated streams open to "+ hs.getOnionAddressForLogging() +" at once",
+                            CircuitManagerImpl.MAX_ISOLATION_GROUPS);
                 }
                 final FutureTask<HiddenServiceCircuit> task = new FutureTask<HiddenServiceCircuit>(new Callable<HiddenServiceCircuit>() {
                     public HiddenServiceCircuit call() throws OpenFailedException {

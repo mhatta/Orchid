@@ -125,7 +125,10 @@ circuits.
 clients must then authenticate with it (any user name), and SOCKS 4 clients
 are refused.  Applications that use Orchid as a library can isolate streams
 too, with `TorClient#openExitStreamTo(host, port, isolationKey)` or
-`TorClient#getSocketFactory(isolationKey)`.
+`TorClient#getSocketFactory(isolationKey)`.  At most 64 isolation keys can
+have circuits or waiting streams at once; past that, when no idle group can be
+closed, the stream is refused with an `IsolationLimitException` (the cause of
+the `ConnectException` from the socket factory).
 
 `TorConfig#setSocksPasswords(Map)` (since 2.9.0) sets a password for each
 named application, any of which the ports accept: each application then has

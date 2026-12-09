@@ -21,6 +21,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 
 import com.subgraph.orchid.HiddenServiceCircuit;
+import com.subgraph.orchid.IsolationLimitException;
 import com.subgraph.orchid.Circuit;
 import com.subgraph.orchid.CircuitBuildHandler;
 import com.subgraph.orchid.CircuitInfo;
@@ -558,7 +559,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	 */
 	public final static int MAX_ISOLATION_GROUPS = 64;
 
-	private void checkIsolationGroupLimit(String isolationKey) throws OpenFailedException {
+	private void checkIsolationGroupLimit(String isolationKey) throws IsolationLimitException {
 		if(isolationKey == null) {
 			return;
 		}
@@ -572,7 +573,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 				return;
 			}
 		}
-		throw new OpenFailedException("Too many isolated streams open at once ("+ keys.size() +" isolation keys)");
+		throw new IsolationLimitException("Too many isolated streams open at once ("+ keys.size() +" isolation keys)", MAX_ISOLATION_GROUPS);
 	}
 
 	/*

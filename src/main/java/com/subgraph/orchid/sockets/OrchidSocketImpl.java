@@ -149,7 +149,10 @@ public class OrchidSocketImpl extends SocketImpl {
 		} catch (TimeoutException e) {
 			throw new SocketTimeoutException("connect timed out");
 		} catch (OpenFailedException e) {
-			throw new ConnectException(e.getMessage());
+			// The cause lets the caller tell an IsolationLimitException apart.
+			final ConnectException ce = new ConnectException(e.getMessage());
+			ce.initCause(e);
+			throw ce;
 		}
 
 		streamLock.lock();
