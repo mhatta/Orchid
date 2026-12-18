@@ -411,6 +411,26 @@ public class TorClient implements AutoCloseable {
         return connectionCache.getBridgeConnectionFailures();
     }
 
+    /**
+     * How far the local clock seems to be from the relays', in seconds:
+     * positive if it is ahead, negative if it is behind.  It is the median
+     * of what the last relays connected to directly said in NETINFO, and is
+     * empty until two of them have.
+     * <p>
+     * Tor needs a clock right to within about an hour: further out, the
+     * consensus seems expired or not yet valid, and obfs4 bridges refuse
+     * the handshake.  Through obfs4 bridges nothing is learned then, since
+     * no connection completes; an application may show this when it is
+     * known, and otherwise suggest checking the clock when obfs4 bridges
+     * keep failing.  Orchid also warns in its log, at most once an hour,
+     * when the skew is more than an hour.
+     *
+     * @since 3.4.0
+     */
+    public java.util.OptionalLong getClockSkew() {
+        return connectionCache.getClockSkew();
+    }
+
     public TrafficInfo getTrafficInfo() {
         return trafficCounter.getTrafficInfo();
     }

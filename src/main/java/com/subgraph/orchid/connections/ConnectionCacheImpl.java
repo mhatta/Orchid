@@ -68,6 +68,7 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 if(router instanceof BridgeRouter) {
                     bridgeFailures.succeeded();
                 }
+                clockSkew.record(conn.getRemoteTimestamp(), conn.getNetinfoMillis());
                 conn.setPaddingWanted(isPaddingWanted());
                 return conn;
             } finally {
@@ -77,6 +78,12 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
     }
 
     private final BridgeFailureCounter bridgeFailures = new BridgeFailureCounter();
+    private final ClockSkewTracker clockSkew = new ClockSkewTracker();
+
+    @Override
+    public java.util.OptionalLong getClockSkew() {
+        return clockSkew.getSkew();
+    }
 
     @Override
     public Map<BridgeConnectionFailure, Integer> getBridgeConnectionFailures() {

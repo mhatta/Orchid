@@ -217,6 +217,18 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
     private volatile boolean socketConnected;
     private volatile InetAddress connectedAddress;
 
+    /* The relay's time from NETINFO, in seconds (0: none), and ours then. */
+    private volatile long remoteTimestamp;
+    private volatile long netinfoMillis;
+
+    long getRemoteTimestamp() {
+        return remoteTimestamp;
+    }
+
+    long getNetinfoMillis() {
+        return netinfoMillis;
+    }
+
     BridgeConnectionFailure getBridgeFailure() {
         return bridgeFailure;
     }
@@ -307,6 +319,8 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         output = new CountingStreams.Out(socket.getOutputStream(), trafficCounter);
         readCellsThread.start();
         handshake.runHandshake();
+        netinfoMillis = System.currentTimeMillis();
+        remoteTimestamp = handshake.getRemoteTimestamp() & 0xFFFFFFFFL;
         handshakeComplete = true;
         updateLastActivity();
         // Right after NETINFO, as padding-spec says.

@@ -44,6 +44,17 @@ public interface ConnectionCache {
 	}
 
 	/**
+	 * How far the local clock seems to be from the relays'.  See
+	 * {@link TorClient#getClockSkew()}.  The default implementation knows
+	 * nothing.
+	 *
+	 * @since 3.4.0
+	 */
+	default java.util.OptionalLong getClockSkew() {
+		return java.util.OptionalLong.empty();
+	}
+
+	/**
 	 * Orchid became dormant, or woke up: ask the relays on every
 	 * connection, and on those opened from now on, to stop padding while it
 	 * is dormant, and to pad again (if {@link TorConfig#getConnectionPadding()}
