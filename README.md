@@ -59,7 +59,6 @@ Tor Browser where that matters.
 | TLS ClientHello of the Java platform (JSSE, or Conscrypt on Android) | the network, censors, the guard |
 | No conflux | the exit |
 | No proof of work for onion services | onion services under attack |
-| Connections to relays over IPv4 only (exits can reach IPv6 destinations since 3.2.0) | observers of guard choice |
 
 ## How can Orchid be used?
 
@@ -127,7 +126,7 @@ are refused.  Applications that use Orchid as a library can isolate streams
 too, with `TorClient#openExitStreamTo(host, port, isolationKey)` or
 `TorClient#getSocketFactory(isolationKey)`.  At most 64 isolation keys can
 have circuits or waiting streams at once; past that, when no idle group can be
-closed, the stream is refused with an `IsolationLimitException` (the cause of
+closed, the stream is refused with an `IsolationLimitException` (since 3.4.0; the cause of
 the `ConnectException` from the socket factory).
 
 `TorConfig#setSocksPasswords(Map)` (since 2.9.0) sets a password for each
@@ -195,7 +194,7 @@ Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:3.3.0'
+    implementation 'org.mhatta:orchid:3.4.0'
 }
 ```
 
@@ -203,7 +202,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>3.3.0</version>
+  <version>3.4.0</version>
 </dependency>
 ```
 
@@ -272,9 +271,19 @@ Since 3.2.0 streams can go to IPv6 addresses (`"[2001:db8::1]"`, SOCKS 5
 addresses of type 4, `CONNECT [2001:db8::1]:443`) through exits whose IPv6
 policy allows the port, and Orchid tells such exits in BEGIN that it
 accepts IPv6, as Tor does with its default `IPv6Traffic`.
-`TorConfig#setIPv6Traffic(false)` turns both off.  Orchid itself still
-connects to relays over IPv4 only; on IPv6-only mobile networks, NAT64
-(464XLAT) carries those connections.
+`TorConfig#setIPv6Traffic(false)` turns both off.
+
+Since 3.4.0 Orchid can also reach its guards and directories over IPv6,
+with Tor's options and defaults: `ClientUseIPv4 1`, `ClientUseIPv6 1`,
+`ClientPreferIPv6ORPort auto` (`TorConfig#setClientUseIPv4()`,
+`setClientUseIPv6()`, `setClientPreferIPv6ORPort()`).  With the defaults
+it keeps using IPv4, as Tor does.  `ClientPreferIPv6ORPort 1` uses the
+IPv6 ORPort of relays that have one, and `ClientUseIPv4 0` makes Orchid
+IPv6-only, for IPv6-only networks without NAT64 (464XLAT); then only
+relays with an IPv6 ORPort are chosen as guards.  Orchid does not find out
+by itself which families the network has: an application that knows
+(Android's `LinkProperties`, say) sets the options.  Before 3.4.0 Orchid
+connected to relays over IPv4 only.
 
 ### Stopping a client
 
@@ -320,7 +329,9 @@ config.addBridge("obfs4 192.0.2.2:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E "
         + "cert=... iat-mode=0");
 ```
 
-* **Plain bridges** are reached directly, over IPv4.
+* **Plain bridges** are reached directly, over IPv4 or (since 3.4.0) IPv6:
+  a bridge is reached at the address of its line, whatever
+  `ClientUseIPv4` and `ClientUseIPv6` say, as in Tor.
 * **WebTunnel bridges** (since 3.0.0) are reached through
   `com.subgraph.orchid.transport.WebTunnelTransport`, which is built in: TLS
   to the HTTPS server of `url=`, checked against the platform's certificate
@@ -370,6 +381,19 @@ config.addBridge("obfs4 192.0.2.2:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E "
   builders retried without a pause).  When no directory can be reached at
   all, the consensus and descriptors are asked for again every five
   seconds (since 3.3.0; 3.1.1 and 3.2.0 asked again at once, in a loop).
+
+### The clock
+
+Tor needs the clock right to within about an hour: further out, the
+consensus seems expired or not yet valid, and obfs4 bridges refuse the
+handshake.  Since 3.4.0 `TorClient#getClockSkew()` tells how far the local
+clock seems to be from the relays', in seconds (positive if it is ahead),
+from the time relays send when a connection opens, and Orchid warns in its
+log, at most once an hour, when it is more than an hour off.  It stays
+empty until two relays have been reached directly; through obfs4 bridges
+alone nothing is learned when the clock is that far off, since no
+connection completes.  An application may then suggest checking the clock
+when obfs4 bridges keep failing.
 
 ### Traffic counters
 
