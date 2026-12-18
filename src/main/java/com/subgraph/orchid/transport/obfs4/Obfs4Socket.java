@@ -54,6 +54,18 @@ final class Obfs4Socket extends Socket {
 		this.received = leftover;
 	}
 
+	/*
+	 * Two ends whose keys are already agreed, without a handshake: for the
+	 * tests, which join two of these with crossed keys.
+	 */
+	static Obfs4Socket withKeys(Socket tcp, byte[] encoderKey, byte[] decoderKey, SecureRandom random)
+			throws IOException {
+		final byte[] seed = new byte[HashDrbg.SEED_LENGTH];
+		random.nextBytes(seed);
+		return new Obfs4Socket(tcp, new Obfs4Framing.Encoder(encoderKey), new Obfs4Framing.Decoder(decoderKey, random),
+				new WeightedDist(seed, 0, Obfs4Framing.MAXIMUM_SEGMENT_LENGTH, random), null, IAT_NONE, new byte[0]);
+	}
+
 	/**
 	 * Run the client's handshake over <code>tcp</code>, which is connected
 	 * and has the handshake's timeout as its read timeout.
@@ -101,6 +113,11 @@ final class Obfs4Socket extends Socket {
 		private byte[] decoded = new byte[0];
 		private int decodedPos;
 		private boolean eof;
+		/*
+		 * decoded.length - decodedPos, for available(), which must not wait
+		 * for the lock while another thread is blocked reading (audit D1).
+		 */
+		private volatile int ready;
 
 		@Override
 		public int read() throws IOException {
@@ -124,15 +141,14 @@ final class Obfs4Socket extends Socket {
 				final int n = Math.min(len, decoded.length - decodedPos);
 				System.arraycopy(decoded, decodedPos, b, off, n);
 				decodedPos += n;
+				ready = decoded.length - decodedPos;
 				return n;
 			}
 		}
 
 		@Override
 		public int available() {
-			synchronized (this) {
-				return decoded.length - decodedPos;
-			}
+			return ready;
 		}
 
 		/* Decode what has been received; read more from the bridge when that gives nothing */
@@ -167,6 +183,7 @@ final class Obfs4Socket extends Socket {
 			}
 			decoded = payload.toByteArray();
 			decodedPos = 0;
+			ready = decoded.length;
 		}
 
 		@Override
