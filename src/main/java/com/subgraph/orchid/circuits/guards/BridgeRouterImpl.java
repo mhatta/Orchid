@@ -112,6 +112,10 @@ public class BridgeRouterImpl implements BridgeRouter {
 	 * not written to logs while SafeLogging is on (see toString()).
 	 */
 	public String getNickname() {
+		if(transportAddress instanceof java.net.Inet6Address) {
+			// The line's IPv6 address, not the made-up IPv4 one used as a key
+			return "[Bridge ["+ transportAddress.getHostAddress() +"]:"+ port + "]";
+		}
 		return "[Bridge "+ address + ":"+ port + "]";
 	}
 

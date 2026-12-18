@@ -65,4 +65,13 @@ public class TrustedAuthoritiesTest {
 		assertNull(TrustedAuthorities.getInstance().getAuthorityServerByIdentity(HexDigest.createFromString("EFCBE720AB3A82B99F9E953CD5BF50F7EEFC7B97")));
 		assertNull(TrustedAuthorities.getInstance().getAuthorityServerByIdentity(HexDigest.createFromString("27102BC123E7AF1D4741AE047E160C91ADC76B21")));
 	}
+
+	@Test
+	public void testIPv6OrPorts() throws Exception {
+		assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByName("2a02:16a8:662:2203::1"), 443),
+				findByNickname("tor26").getIPv6OrAddress());
+		assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByName("2001:67c:8a4:1::13"), 80),
+				findByNickname("maatuska").getIPv6OrAddress());
+		assertEquals(null, findByNickname("moria1").getIPv6OrAddress());
+	}
 }

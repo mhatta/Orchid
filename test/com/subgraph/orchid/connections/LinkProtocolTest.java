@@ -130,4 +130,18 @@ public class LinkProtocolTest {
 		assertEquals(0xC0000201, cell.getInt());
 		assertEquals(0, cell.getByte());				// no addresses of our own
 	}
+
+	@Test
+	public void testNetinfoCarriesTheIPv6AddressConnectedTo() throws Exception {
+		final java.net.InetAddress v6 = java.net.InetAddress.getByName("2001:db8::7");
+		final Cell cell = ConnectionHandshake.createNetinfoCell(v6);
+		cell.resetToPayload();
+		assertEquals(0, cell.getInt());
+		assertEquals(Cell.ADDRESS_TYPE_IPV6, cell.getByte());
+		assertEquals(16, cell.getByte());
+		final byte[] got = new byte[16];
+		cell.getByteArray(got);
+		assertArrayEquals(v6.getAddress(), got);
+		assertEquals(0, cell.getByte());
+	}
 }

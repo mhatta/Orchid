@@ -659,13 +659,19 @@ public class EntryGuards {
         primary = next;
     }
 
-    /* FILTERED_GUARDS: listed, in the consensus as a guard, and allowed by the configuration. */
+    /*
+     * FILTERED_GUARDS: listed, in the consensus as a guard, allowed by the
+     * configuration, and reachable at an address ClientUseIPv4 and
+     * ClientUseIPv6 allow (guard-spec 4.4: "the client's ReachableAddresses
+     * and ClientUseIPv4 settings").
+     */
     private boolean isFiltered(SampledGuard g) {
         if(!g.isListed()) {
             return false;
         }
         final Router r = directory.getRouterByIdentity(g.getIdentity());
-        return isGuardInConsensus(r) && configFilter.isAllowedAsGuard(r);
+        return isGuardInConsensus(r) && configFilter.isAllowedAsGuard(r)
+                && com.subgraph.orchid.connections.OrAddressChooser.isReachable(r, config);
     }
 
     /* guard-spec 4.0: GUARDS has the flags Valid, Running, Guard, Stable, Fast and V2Dir. */

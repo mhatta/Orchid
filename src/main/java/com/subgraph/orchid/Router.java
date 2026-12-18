@@ -12,6 +12,18 @@ public interface Router {
 	String getCountryCode();
 	IPv4Address getAddress();
 	int getOnionPort();
+
+	/**
+	 * The relay's IPv6 ORPort, from the "a" line of its consensus entry,
+	 * or null when it has none.  A client connects to it only as the first
+	 * hop (a guard or a directory), as Tor does: the relays of a circuit
+	 * extend to each other themselves.
+	 *
+	 * @since 3.4.0
+	 */
+	default java.net.InetSocketAddress getIPv6OrAddress() {
+		return null;
+	}
 	int getDirectoryPort();
 	TorPublicKey getIdentityKey();
 	HexDigest getIdentityHash();

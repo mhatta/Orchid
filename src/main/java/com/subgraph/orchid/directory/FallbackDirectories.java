@@ -42,7 +42,7 @@ public class FallbackDirectories {
     }
 
     /*
-     * "address:orport identity [nickname]"
+     * "address:orport identity [nickname] [[ipv6]:orport]"
      */
     static Router parseEntry(String entry) {
         final String[] parts = entry.trim().split("\\s+");
@@ -62,7 +62,19 @@ public class FallbackDirectories {
             throw new IllegalArgumentException("bad identity fingerprint");
         }
         final DirectoryAuthorityStatus status = DirectoryAuthorityStatus.createFallbackStatus();
-        status.setNickname((parts.length > 2) ? parts[2] : "Unnamed");
+        String nickname = "Unnamed";
+        for(int i = 2; i < parts.length; i++) {
+            if(parts[i].startsWith("[")) {
+                final java.net.InetSocketAddress v6 = com.subgraph.orchid.data.OrPortAddresses.parseIPv6(parts[i]);
+                if(v6 == null) {
+                    throw new IllegalArgumentException("bad IPv6 ORPort");
+                }
+                status.setIPv6OrAddress(v6);
+            } else if(i == 2) {
+                nickname = parts[i];
+            }
+        }
+        status.setNickname(nickname);
         status.setAddress(address);
         status.setRouterPort(port);
         status.setIdentity(HexDigest.createFromString(parts[1]));

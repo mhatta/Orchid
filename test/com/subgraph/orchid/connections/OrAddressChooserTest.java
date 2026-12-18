@@ -1,0 +1,109 @@
+package com.subgraph.orchid.connections;
+
+import static org.easymock.EasyMock.createNiceMock;
+import static org.easymock.EasyMock.expect;
+import static org.easymock.EasyMock.replay;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+
+import org.junit.Test;
+
+import com.subgraph.orchid.BridgeRouter;
+import com.subgraph.orchid.Router;
+import com.subgraph.orchid.TorConfig.AutoBoolValue;
+import com.subgraph.orchid.config.TorConfigImpl;
+import com.subgraph.orchid.data.IPv4Address;
+
+/**
+ * The first hop's address, as Tor chooses it (policies.c,
+ * reachable_addr_choose_from_node) from ClientUseIPv4, ClientUseIPv6 and
+ * ClientPreferIPv6ORPort.
+ */
+public class OrAddressChooserTest {
+	private static final IPv4Address V4 = IPv4Address.createFromString("192.0.2.10");
+
+	private static InetSocketAddress v4() {
+		return new InetSocketAddress(V4.toInetAddress(), 9001);
+	}
+
+	private static InetSocketAddress v6() throws Exception {
+		return new InetSocketAddress(InetAddress.getByName("2001:db8::10"), 9002);
+	}
+
+	private static Router relay(boolean withIPv6) throws Exception {
+		final Router r = createNiceMock(Router.class);
+		expect(r.getAddress()).andStubReturn(V4);
+		expect(r.getOnionPort()).andStubReturn(9001);
+		expect(r.getIPv6OrAddress()).andStubReturn(withIPv6 ? v6() : null);
+		replay(r);
+		return r;
+	}
+
+	private static TorConfigImpl config(boolean useV4, boolean useV6, AutoBoolValue prefer) {
+		final TorConfigImpl c = new TorConfigImpl();
+		c.setClientUseIPv4(useV4);
+		c.setClientUseIPv6(useV6);
+		c.setClientPreferIPv6ORPort(prefer);
+		return c;
+	}
+
+	@Test
+	public void testDefaultsAreTors() {
+		final TorConfigImpl c = new TorConfigImpl();
+		assertTrue(c.getClientUseIPv4());
+		assertTrue(c.getClientUseIPv6());
+		assertEquals(AutoBoolValue.AUTO, c.getClientPreferIPv6ORPort());
+	}
+
+	@Test
+	public void testDefaultsChooseIPv4() throws Exception {
+		// Both families allowed, no preference: IPv4, as before 3.4.0
+		assertEquals(v4(), OrAddressChooser.choose(relay(true), new TorConfigImpl()));
+		assertEquals(v4(), OrAddressChooser.choose(relay(false), new TorConfigImpl()));
+	}
+
+	@Test
+	public void testPreferIPv6() throws Exception {
+		final TorConfigImpl c = config(true, true, AutoBoolValue.TRUE);
+		assertEquals(v6(), OrAddressChooser.choose(relay(true), c));
+		// No IPv6 ORPort: IPv4 is still allowed
+		assertEquals(v4(), OrAddressChooser.choose(relay(false), c));
+		// ClientPreferIPv6ORPort 1 uses IPv6 even with ClientUseIPv6 0, as Tor
+		assertEquals(v6(), OrAddressChooser.choose(relay(true), config(true, false, AutoBoolValue.TRUE)));
+	}
+
+	@Test
+	public void testIPv6Only() throws Exception {
+		final TorConfigImpl c = config(false, true, AutoBoolValue.AUTO);
+		assertEquals(v6(), OrAddressChooser.choose(relay(true), c));
+		assertNull(OrAddressChooser.choose(relay(false), c));
+		assertFalse(OrAddressChooser.isReachable(relay(false), c));
+		// ClientUseIPv4 0 implies IPv6, even with ClientUseIPv6 0 (Tor's reachable_addr_use_ipv6)
+		assertEquals(v6(), OrAddressChooser.choose(relay(true), config(false, false, AutoBoolValue.FALSE)));
+	}
+
+	@Test
+	public void testIPv4Only() throws Exception {
+		final TorConfigImpl c = config(true, false, AutoBoolValue.AUTO);
+		assertEquals(v4(), OrAddressChooser.choose(relay(true), c));
+		assertEquals(v4(), OrAddressChooser.choose(relay(false), c));
+	}
+
+	@Test
+	public void testBridgesUseTheirLine() throws Exception {
+		final InetAddress line = InetAddress.getByName("2001:db8::99");
+		final BridgeRouter b = createNiceMock(BridgeRouter.class);
+		expect(b.getAddress()).andStubReturn(IPv4Address.createFromString("0.0.0.1"));
+		expect(b.getOnionPort()).andStubReturn(443);
+		expect(b.getTransportAddress()).andStubReturn(line);
+		replay(b);
+		// Whatever ClientUseIPv4 and ClientUseIPv6 say, as Tor
+		assertEquals(new InetSocketAddress(line, 443), OrAddressChooser.choose(b, config(true, false, AutoBoolValue.FALSE)));
+		assertTrue(OrAddressChooser.isReachable(b, config(true, false, AutoBoolValue.FALSE)));
+	}
+}

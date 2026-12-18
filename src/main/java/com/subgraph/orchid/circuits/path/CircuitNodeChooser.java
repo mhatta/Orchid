@@ -18,10 +18,11 @@ public class CircuitNodeChooser {
     private final TorRandom random = new TorRandom();
 
     private final TorConfigNodeFilter configNodeFilter;
-
+    private final TorConfig config;
 
     public CircuitNodeChooser(TorConfig config, Directory directory) {
         this.directory = directory;
+        this.config = config;
         this.configNodeFilter = new TorConfigNodeFilter(config);
     }
 
@@ -50,7 +51,8 @@ public class CircuitNodeChooser {
     public Router chooseDirectory() {
         final RouterFilter filter = new RouterFilter() {
             public boolean filter(Router router) {
-                    return router.isDirectoryCache() && !router.isDirectoryAuthority();
+                    return router.isDirectoryCache() && !router.isDirectoryAuthority()
+                            && (config == null || com.subgraph.orchid.connections.OrAddressChooser.isReachable(router, config));
             }
         };
         final List<Router> candidates = getFilteredRouters(filter, false);

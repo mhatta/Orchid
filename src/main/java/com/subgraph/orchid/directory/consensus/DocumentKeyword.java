@@ -36,6 +36,7 @@ enum DocumentKeyword {
 	W("w", DocumentSection.ROUTER_STATUS, 1),
 	P("p", DocumentSection.ROUTER_STATUS, 2),
 	M("m", DocumentSection.ROUTER_STATUS, 1),
+	A("a", DocumentSection.ROUTER_STATUS, 1),
 	
 	DIRECTORY_FOOTER("directory-footer", DocumentSection.FOOTER),
 	BANDWIDTH_WEIGHTS("bandwidth-weights", DocumentSection.FOOTER, 19),

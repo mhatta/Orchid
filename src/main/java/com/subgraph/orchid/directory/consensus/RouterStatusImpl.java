@@ -20,6 +20,7 @@ public class RouterStatusImpl implements RouterStatus {
 	private IPv4Address address;
 	private int routerPort;
 	private int directoryPort;
+	private java.net.InetSocketAddress ipv6OrAddress;
 	private Set<String> flags = new HashSet<String>();
 	private String version;
 	private ProtocolVersions protocols = ProtocolVersions.NONE;
@@ -36,6 +37,12 @@ public class RouterStatusImpl implements RouterStatus {
 	void setAddress(IPv4Address address) { this.address = address; }
 	void setRouterPort(int port) { this.routerPort = port; }
 	void setDirectoryPort(int port) { this.directoryPort = port; }
+	void setIPv6OrAddress(java.net.InetSocketAddress address) { this.ipv6OrAddress = address; }
+
+	@Override
+	public java.net.InetSocketAddress getIPv6OrAddress() {
+		return ipv6OrAddress;
+	}
 	void addFlag(String flag) { this.flags.add(flag); }
 	void setVersion(String version) { this.version = version; }
 	void setProtocols(ProtocolVersions protocols) { this.protocols = protocols; }

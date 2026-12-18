@@ -156,6 +156,28 @@ public class ConsensusDocumentParserTest {
 
 	/* 3.2.0: test networks such as chutney publish empty version lists (Z7) */
 	@Test
+	public void testIPv6OrPortOfTheALine() throws Exception {
+		final RouterStatus rs = parse(consensus("params cc_alg=2")).getDocument().getRouterStatusEntries().get(0);
+		assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByName("2001:db8::1"), 9001), rs.getIPv6OrAddress());
+	}
+
+	@Test
+	public void testTheFirstIPv6ALineIsKeptAndBadOnesIgnored() throws Exception {
+		final String text = consensus("params cc_alg=2").replace("a [2001:db8::1]:9001\n",
+				"a 192.0.2.5:9002\na [not-an-address]:1\na [2001:db8::2]:443\na [2001:db8::3]:444\n");
+		final BasicDocumentParsingResult<ConsensusDocument> result = parse(text);
+		assertTrue("parse failed: "+ result.getMessage(), result.isOkay());
+		assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByName("2001:db8::2"), 443),
+				result.getDocument().getRouterStatusEntries().get(0).getIPv6OrAddress());
+	}
+
+	@Test
+	public void testNoALineNoIPv6() {
+		final String text = consensus("params cc_alg=2").replace("a [2001:db8::1]:9001\n", "");
+		assertEquals(null, parse(text).getDocument().getRouterStatusEntries().get(0).getIPv6OrAddress());
+	}
+
+	@Test
 	public void testEmptyVersionLists() {
 		final String text = consensus("params cc_alg=2")
 				.replace("client-versions 0.4.8.17,0.4.8.18,0.4.9.3-alpha\n", "client-versions\n")

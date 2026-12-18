@@ -186,6 +186,12 @@ public final class TorConfigProperties {
                 c -> bool(c.getEnforceDistinctSubnets())),
         option("IPv6Traffic", "Let exits connect to IPv6 addresses, and allow IPv6 destinations.",
                 c -> bool(c.getIPv6Traffic())),
+        option("ClientUseIPv4", "Reach the first hop (guard, directory) over IPv4. Turn off on a network with IPv6 only.",
+                c -> bool(c.getClientUseIPv4())),
+        option("ClientUseIPv6", "Reach the first hop over IPv6, at relays' IPv6 ORPorts.",
+                c -> bool(c.getClientUseIPv6())),
+        option("ClientPreferIPv6ORPort", "For relays with both families: 1 chooses IPv6, auto and 0 choose IPv4.",
+                c -> autoBool(c.getClientPreferIPv6ORPort())),
         option("DormantClientTimeout", "How long without use before Orchid becomes dormant.",
                 c -> interval(c.getDormantClientTimeout())),
         option("DormantTimeoutEnabled", "Become dormant after DormantClientTimeout without use.",
@@ -531,6 +537,15 @@ public final class TorConfigProperties {
             return true;
         case "ipv6traffic":
             c.setIPv6Traffic(bool(v));
+            return true;
+        case "clientuseipv4":
+            c.setClientUseIPv4(bool(v));
+            return true;
+        case "clientuseipv6":
+            c.setClientUseIPv6(bool(v));
+            return true;
+        case "clientpreferipv6orport":
+            c.setClientPreferIPv6ORPort(autoBool(v));
             return true;
         case "testingtornetwork":
             c.setTestingTorNetwork(bool(v));

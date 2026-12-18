@@ -129,15 +129,26 @@ public abstract class ConnectionHandshake {
     }
 
     protected void sendNetinfo() throws ConnectionIOException {
-        connection.sendCell(createNetinfoCell(connection.getRouter().getAddress()));
+        final java.net.InetAddress connected = connection.getConnectedAddress();
+        connection.sendCell(createNetinfoCell((connected != null) ? connected
+                : connection.getRouter().getAddress().toInetAddress()));
+    }
+
+    /*
+     * tor-spec 4.5: the relay's address as the client connected to it,
+     * IPv4 or IPv6 (Orchid 3.3.0 always sent the IPv4 address it knew,
+     * which for a bridge with an IPv6 line was a made-up one).
+     */
+    static Cell createNetinfoCell(java.net.InetAddress relayAddress) {
+        final Cell cell = CellImpl.createCell(0, Cell.NETINFO);
+        putTimestamp(cell);
+        putAddress(cell, relayAddress);
+        putMyAddresses(cell);
+        return cell;
     }
 
     static Cell createNetinfoCell(IPv4Address relayAddress) {
-        final Cell cell = CellImpl.createCell(0, Cell.NETINFO);
-        putTimestamp(cell);
-        putIPv4Address(cell, relayAddress);
-        putMyAddresses(cell);
-        return cell;
+        return createNetinfoCell(relayAddress.toInetAddress());
     }
 
     /*
@@ -150,10 +161,10 @@ public abstract class ConnectionHandshake {
         cell.putInt(0);
     }
 
-    private static void putIPv4Address(Cell cell, IPv4Address address) {
-        final byte[] data = address.getAddressDataBytes();
-        cell.putByte(Cell.ADDRESS_TYPE_IPV4);
-        cell.putByte(data.length); 
+    private static void putAddress(Cell cell, java.net.InetAddress address) {
+        final byte[] data = address.getAddress();
+        cell.putByte((data.length == 16) ? Cell.ADDRESS_TYPE_IPV6 : Cell.ADDRESS_TYPE_IPV4);
+        cell.putByte(data.length);
         cell.putByteArray(data);
     }
 

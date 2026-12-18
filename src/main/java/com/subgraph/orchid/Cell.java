@@ -63,6 +63,7 @@ public interface Cell {
 
 	final static int ADDRESS_TYPE_HOSTNAME = 0x00;
 	final static int ADDRESS_TYPE_IPV4     = 0x04;
+	final static int ADDRESS_TYPE_IPV6     = 0x06;
 	final static int ADRESS_TYPE_IPV6      = 0x06;
 
 	/**

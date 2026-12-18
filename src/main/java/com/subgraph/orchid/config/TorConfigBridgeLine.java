@@ -3,7 +3,6 @@ package com.subgraph.orchid.config;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -52,17 +51,17 @@ public class TorConfigBridgeLine {
 	 * the transport.
 	 *
 	 * <p>
-	 * A line with a transport may give an IPv6 address in brackets.  The
-	 * transports that reach a bridge by other means (WebTunnel, meek) put
-	 * a placeholder there, often IPv6 ("webtunnel [2001:db8::1]:443 ...").
-	 * Since Orchid connects over IPv4 only, such a bridge gets a made-up
-	 * address in 0.0.0.0/8 ({@link #getAddress()}), which no relay has,
-	 * and the transport is given the line's address
-	 * ({@link #getTransportAddress()}).  Since 3.0.0.
+	 * A line may give an IPv6 address in brackets: a bridge reached over
+	 * IPv6 ("[2001:db8::1]:443 FINGERPRINT", since 3.4.0; with a transport
+	 * since 3.0.0).  The transports that reach a bridge by other means
+	 * (WebTunnel, meek) put a placeholder there, often IPv6.  Such a bridge
+	 * also gets a made-up address in 0.0.0.0/8 ({@link #getAddress()}),
+	 * which no relay has, as a key for the parts of Orchid that know relays
+	 * by an IPv4 address; Orchid connects to the line's address
+	 * ({@link #getTransportAddress()}).
 	 *
 	 * @throws IllegalArgumentException If the line cannot be used: no
-	 *         address, an IPv6 address without a transport (not supported
-	 *         yet), a bad port or fingerprint, or arguments without a
+	 *         address, a bad port or fingerprint, or arguments without a
 	 *         transport.
 	 * @since 2.11.0
 	 */
@@ -91,9 +90,6 @@ public class TorConfigBridgeLine {
 		}
 		final String hostPort = words[i++];
 		if(hostPort.startsWith("[")) {
-			if(transport == null) {
-				throw new IllegalArgumentException("IPv6 bridges are not supported yet");
-			}
 			return parseIPv6(transport, hostPort, words, i);
 		}
 		final int colon = hostPort.lastIndexOf(':');
@@ -105,7 +101,7 @@ public class TorConfigBridgeLine {
 		return finish(transport, address, address.toInetAddress(), port, words, i);
 	}
 
-	/* "[IPv6]:port" of a line with a transport: a placeholder address */
+	/* "[IPv6]:port", with or without a transport */
 	private static TorConfigBridgeLine parseIPv6(String transport, String hostPort, String[] words, int i) {
 		final int close = hostPort.indexOf("]:");
 		if(close < 0) {
@@ -131,10 +127,26 @@ public class TorConfigBridgeLine {
 	/*
 	 * A made-up IPv4 address for a bridge whose line gives IPv6: in
 	 * 0.0.0.0/8, which no relay has, and different for different
-	 * addresses, so that two such bridges are not taken for one.
+	 * addresses, so that two such bridges are not taken for one.  They are
+	 * handed out in turn, the same one for the same address while the JVM
+	 * runs (audit E2: a hash of the address could give two addresses the
+	 * same one).
 	 */
+	private static final java.util.Map<InetAddress, IPv4Address> placeholders = new java.util.HashMap<InetAddress, IPv4Address>();
+
 	static IPv4Address placeholderFor(InetAddress v6) {
-		return new IPv4Address(Arrays.hashCode(v6.getAddress()) & 0x00FFFFFF);
+		synchronized (placeholders) {
+			IPv4Address a = placeholders.get(v6);
+			if(a == null) {
+				final int n = placeholders.size() + 1;
+				if(n > 0x00FFFFFF) {
+					throw new IllegalArgumentException("Too many IPv6 bridge lines");
+				}
+				a = new IPv4Address(n);
+				placeholders.put(v6, a);
+			}
+			return a;
+		}
 	}
 
 	private static int parsePort(String s) {

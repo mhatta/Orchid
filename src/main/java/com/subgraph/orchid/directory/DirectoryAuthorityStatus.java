@@ -16,6 +16,7 @@ public class DirectoryAuthorityStatus implements RouterStatus {
 	private IPv4Address address;
 	private int routerPort;
 	private int directoryPort;
+	private java.net.InetSocketAddress ipv6OrAddress;
 	private Set<String> flags = new HashSet<String>();
 	private HexDigest v3Ident;
 	
@@ -28,6 +29,12 @@ public class DirectoryAuthorityStatus implements RouterStatus {
 	void setIdentity(HexDigest identity) { this.identity = identity; }
 	void setAddress(IPv4Address address) { this.address = address; }
 	void setRouterPort(int port) { this.routerPort = port; }
+	void setIPv6OrAddress(java.net.InetSocketAddress address) { this.ipv6OrAddress = address; }
+
+	@Override
+	public java.net.InetSocketAddress getIPv6OrAddress() {
+		return ipv6OrAddress;
+	}
 	void setDirectoryPort(int port) { this.directoryPort = port; }
 	void addFlag(String flag) { this.flags.add(flag); }
 	void setV3Ident(HexDigest v3Ident) { this.v3Ident = v3Ident; }

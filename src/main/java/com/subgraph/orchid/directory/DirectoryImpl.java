@@ -282,9 +282,14 @@ public class DirectoryImpl implements Directory {
 
     @Override
     public Router getRandomBootstrapDirectory() {
-        final List<Router> fallbacks = bootstrapFallbacks(ApplicationProperties.usesDefaultDirectoryAuthorities(),
-                FallbackDirectories.getInstance().getFallbackDirectories());
-        final List<DirectoryServer> authorities = getV3Authorities();
+        final List<Router> fallbacks = reachable(bootstrapFallbacks(ApplicationProperties.usesDefaultDirectoryAuthorities(),
+                FallbackDirectories.getInstance().getFallbackDirectories()));
+        final List<DirectoryServer> authorities = reachable(getV3Authorities());
+        if(fallbacks.isEmpty() && authorities.isEmpty()) {
+            // Nothing reachable as configured: try anyway rather than fail outright
+            final List<DirectoryServer> all = getV3Authorities();
+            return all.get(random.nextInt(all.size()));
+        }
         final int fallbackTotal = fallbacks.size() * FALLBACK_DIRECTORY_WEIGHT;
         final int total = fallbackTotal + authorities.size() * AUTHORITY_DIRECTORY_WEIGHT;
         final int r = random.nextInt(total);
@@ -302,6 +307,20 @@ public class DirectoryImpl implements Directory {
      * does Orchid: they would serve a consensus that the authorities did not
      * sign, and on a network without Internet access they cannot be reached.
      */
+    /* The bootstrap directories whose ORPort ClientUseIPv4 and ClientUseIPv6 allow. */
+    private <T extends Router> List<T> reachable(List<T> routers) {
+        if(config == null) {
+            return routers;
+        }
+        final List<T> result = new ArrayList<T>();
+        for(T r: routers) {
+            if(com.subgraph.orchid.connections.OrAddressChooser.isReachable(r, config)) {
+                result.add(r);
+            }
+        }
+        return result;
+    }
+
     static List<Router> bootstrapFallbacks(boolean defaultAuthorities, List<Router> builtIn) {
         return defaultAuthorities ? builtIn : Collections.<Router>emptyList();
     }

@@ -38,6 +38,21 @@ public class FallbackDirectoriesTest {
 	}
 
 	@Test
+	public void testParseEntryWithIPv6() throws Exception {
+		final Router r = FallbackDirectories.parseEntry(
+				"192.0.2.7:9001 0123456789ABCDEF0123456789ABCDEF01234567 example [2001:db8::7]:9002");
+		assertEquals("example", r.getNickname());
+		assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByName("2001:db8::7"), 9002), r.getIPv6OrAddress());
+		assertEquals(null, FallbackDirectories.parseEntry("192.0.2.7:9001 0123456789ABCDEF0123456789ABCDEF01234567 example")
+				.getIPv6OrAddress());
+		try {
+			FallbackDirectories.parseEntry("192.0.2.7:9001 0123456789ABCDEF0123456789ABCDEF01234567 example [2001:db8::7]:0");
+			fail("accepted a bad IPv6 ORPort");
+		} catch(IllegalArgumentException expected) {
+		}
+	}
+
+	@Test
 	public void testParseEntry() {
 		final Router r = FallbackDirectories.parseEntry("192.0.2.7:9001 0123456789ABCDEF0123456789ABCDEF01234567 example");
 		assertEquals("example", r.getNickname());

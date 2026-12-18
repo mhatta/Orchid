@@ -209,7 +209,8 @@ public class CircuitPathChooser {
 
 		return nodeChooser.chooseRandomNode(WeightRule.WEIGHT_FOR_GUARD, new RouterFilter() {
 			public boolean filter(Router router) {
-				return router.isPossibleGuard() && !excludedRouters.contains(router);
+				return router.isPossibleGuard() && !excludedRouters.contains(router)
+						&& com.subgraph.orchid.connections.OrAddressChooser.isReachable(router, config);
 			}
 		});
 	}

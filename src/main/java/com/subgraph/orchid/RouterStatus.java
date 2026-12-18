@@ -13,6 +13,11 @@ public interface RouterStatus {
 	Timestamp getPublicationTime();
 	IPv4Address getAddress();
 	int getRouterPort();
+
+	/** The IPv6 ORPort of the "a" line, or null.  @since 3.4.0 */
+	default java.net.InetSocketAddress getIPv6OrAddress() {
+		return null;
+	}
 	boolean isDirectory();
 	int getDirectoryPort();
 	boolean hasFlag(String flag);

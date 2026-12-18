@@ -183,6 +183,10 @@ public class RouterImpl implements Router {
 		return status.getNickname();
 	}
 
+	public java.net.InetSocketAddress getIPv6OrAddress() {
+		return status.getIPv6OrAddress();
+	}
+
 	public int getOnionPort() {
 		return status.getRouterPort();
 	}

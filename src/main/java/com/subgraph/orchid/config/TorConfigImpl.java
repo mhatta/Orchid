@@ -50,6 +50,9 @@ public class TorConfigImpl implements TorConfig {
         congestionControl = true;
         counterGaloisOnion = true;
         ipv6Traffic = true;
+        clientUseIPv4 = true;
+        clientUseIPv6 = true;
+        clientPreferIPv6ORPort = AutoBoolValue.AUTO;
         circuitPadding = true;
         clientRejectInternalAddress = true;
         handshakeV3Enabled = true;
@@ -95,6 +98,9 @@ public class TorConfigImpl implements TorConfig {
     private volatile boolean congestionControl;
     private volatile boolean counterGaloisOnion;
     private volatile boolean ipv6Traffic;
+    private volatile boolean clientUseIPv4;
+    private volatile boolean clientUseIPv6;
+    private volatile AutoBoolValue clientPreferIPv6ORPort;
     private volatile File geoipFile;
     private volatile boolean testingTorNetwork;
     private volatile long maxUnreadBytes = DEFAULT_MAX_UNREAD_BYTES;
@@ -530,6 +536,39 @@ public class TorConfigImpl implements TorConfig {
     @Override
     public void setIPv6Traffic(boolean value) {
         ipv6Traffic = value;
+    }
+
+    @Override
+    public boolean getClientUseIPv4() {
+        return clientUseIPv4;
+    }
+
+    @Override
+    public void setClientUseIPv4(boolean value) {
+        clientUseIPv4 = value;
+    }
+
+    @Override
+    public boolean getClientUseIPv6() {
+        return clientUseIPv6;
+    }
+
+    @Override
+    public void setClientUseIPv6(boolean value) {
+        clientUseIPv6 = value;
+    }
+
+    @Override
+    public AutoBoolValue getClientPreferIPv6ORPort() {
+        return clientPreferIPv6ORPort;
+    }
+
+    @Override
+    public void setClientPreferIPv6ORPort(AutoBoolValue value) {
+        if(value == null) {
+            throw new IllegalArgumentException("ClientPreferIPv6ORPort must be auto, 1 or 0");
+        }
+        clientPreferIPv6ORPort = value;
     }
 
     @Override

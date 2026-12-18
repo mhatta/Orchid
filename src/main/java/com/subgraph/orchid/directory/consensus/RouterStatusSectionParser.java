@@ -42,6 +42,9 @@ public class RouterStatusSectionParser extends ConsensusDocumentSectionParser {
 		case M:
 			parseMicrodescriptorHash();
 			break;
+		case A:
+			parseOrAddress();
+			break;
 		default:
 			break;
 		}
@@ -117,6 +120,18 @@ public class RouterStatusSectionParser extends ConsensusDocumentSectionParser {
 		addCurrentEntry();
 	}
 	
+	/*
+	 * "a [2001:db8::1]:9001": another ORPort.  As Tor (find_single_ipv6_orport),
+	 * the first IPv6 one is kept; others, and malformed lines, are ignored
+	 * rather than dropping the entry.
+	 */
+	private void parseOrAddress() {
+		final java.net.InetSocketAddress v6 = com.subgraph.orchid.data.OrPortAddresses.parseIPv6(fieldParser.parseString());
+		if(v6 != null && currentEntry.getIPv6OrAddress() == null) {
+			currentEntry.setIPv6OrAddress(v6);
+		}
+	}
+
 	private void parseMicrodescriptorHash() {
 		if(document.getFlavor() != ConsensusFlavor.MICRODESC) {
 			throw new TorParsingException("'m' line is invalid unless consensus flavor is microdesc");

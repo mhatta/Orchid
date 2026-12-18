@@ -38,6 +38,8 @@ public class CircuitNodeChooserDirectoryTest {
 		expect(r.getDirectoryPort()).andStubReturn(dirPort);
 		expect(r.hasBandwidth()).andStubReturn(true);
 		expect(r.getEstimatedBandwidth()).andStubReturn(1000);
+		expect(r.getAddress()).andStubReturn(com.subgraph.orchid.data.IPv4Address.createFromString("192.0.2.9"));
+		expect(r.getOnionPort()).andStubReturn(9001);
 		replay(r);
 		return r;
 	}

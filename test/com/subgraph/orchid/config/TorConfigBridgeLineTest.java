@@ -39,7 +39,7 @@ public class TorConfigBridgeLineTest {
 
 	@Test
 	public void testRefused() {
-		for(String bad: new String[] { "", "Bridge", "192.0.2.1", "192.0.2.1:0", "192.0.2.1:70000", "[2001:db8::1]:443",
+		for(String bad: new String[] { "", "Bridge", "192.0.2.1", "192.0.2.1:0", "192.0.2.1:70000", "[2001:db8::1]:0",
 				"192.0.2.1:443 XYZ", "192.0.2.1:443 "+ FP +" cert=x", "web-tunnel 192.0.2.1:443", "obfs4 example.com:443" }) {
 			try {
 				TorConfigBridgeLine.parse(bad);
@@ -76,8 +76,31 @@ public class TorConfigBridgeLineTest {
 	}
 
 	@Test
-	public void testIPv6IsRefusedWithoutATransportOrWhenMalformed() {
-		for(String bad: new String[] { "[2001:db8::1]:443 "+ FP, "webtunnel [2001:db8::1] "+ FP, "webtunnel [example.com]:443",
+	public void testIPv6WithoutATransport() throws Exception {
+		// Since 3.4.0: a bridge reached over IPv6
+		final TorConfigBridgeLine b = TorConfigBridgeLine.parse("[2001:db8::1]:443 "+ FP);
+		assertEquals(null, b.getTransport());
+		assertEquals(java.net.InetAddress.getByName("2001:db8::1"), b.getTransportAddress());
+		assertEquals(0, b.getAddress().getAddressData() >>> 24);   // the made-up key is in 0.0.0.0/8
+		assertEquals(443, b.getPort());
+		assertEquals("[2001:db8:0:0:0:0:0:1]:443 "+ FP, b.toLine());
+	}
+
+	@Test
+	public void testIPv6PlaceholdersDiffer() throws Exception {
+		// Audit E2: handed out in turn, so two addresses never share one
+		final java.util.Set<com.subgraph.orchid.data.IPv4Address> seen = new java.util.HashSet<com.subgraph.orchid.data.IPv4Address>();
+		for(int i = 0; i < 2000; i++) {
+			seen.add(TorConfigBridgeLine.placeholderFor(java.net.InetAddress.getByName("2001:db8:77::"+ Integer.toHexString(i))));
+		}
+		assertEquals(2000, seen.size());
+		assertEquals(TorConfigBridgeLine.placeholderFor(java.net.InetAddress.getByName("2001:db8:77::5")),
+				TorConfigBridgeLine.placeholderFor(java.net.InetAddress.getByName("2001:db8:77::5")));
+	}
+
+	@Test
+	public void testIPv6IsRefusedWhenMalformed() {
+		for(String bad: new String[] { "[2001:db8::1] "+ FP, "webtunnel [2001:db8::1] "+ FP, "webtunnel [example.com]:443",
 				"webtunnel [2001:db8::1]:0", "webtunnel [1.2.3.4]:443" }) {
 			try {
 				TorConfigBridgeLine.parse(bad);

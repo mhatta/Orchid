@@ -432,6 +432,59 @@ public interface TorConfig {
 	}
 
 	/**
+	 * Whether the first hop (a guard, a directory) may be reached over
+	 * IPv4, as Tor's ClientUseIPv4.  Turn it off on a network with IPv6
+	 * only, and no way to reach IPv4 (no NAT64 or 464XLAT): relays without
+	 * an IPv6 ORPort are then left out of the guards.  Bridges are reached
+	 * at the address of their line whatever this says.  The default
+	 * implementation returns true.
+	 *
+	 * @since 3.4.0
+	 */
+	default boolean getClientUseIPv4() {
+		return true;
+	}
+
+	/** See {@link #getClientUseIPv4()}.  The default implementation throws UnsupportedOperationException. */
+	default void setClientUseIPv4(boolean value) {
+		throw new UnsupportedOperationException("setClientUseIPv4");
+	}
+
+	/**
+	 * Whether the first hop may be reached over IPv6, at the relay's IPv6
+	 * ORPort, as Tor's ClientUseIPv6 (on by default since Tor 0.4.5).  With
+	 * both on, IPv4 is still chosen unless {@link #getClientPreferIPv6ORPort()}
+	 * says otherwise, so on a network with both families nothing changes.
+	 * The default implementation returns true.
+	 *
+	 * @since 3.4.0
+	 */
+	default boolean getClientUseIPv6() {
+		return true;
+	}
+
+	/** See {@link #getClientUseIPv6()}.  The default implementation throws UnsupportedOperationException. */
+	default void setClientUseIPv6(boolean value) {
+		throw new UnsupportedOperationException("setClientUseIPv6");
+	}
+
+	/**
+	 * Which family to choose for a relay that has both, as Tor's
+	 * ClientPreferIPv6ORPort: TRUE chooses IPv6, FALSE and AUTO (the
+	 * default) choose IPv4.  The default implementation returns AUTO.
+	 *
+	 * @since 3.4.0
+	 */
+	default AutoBoolValue getClientPreferIPv6ORPort() {
+		return AutoBoolValue.AUTO;
+	}
+
+	/** See {@link #getClientPreferIPv6ORPort()}.  The default implementation throws UnsupportedOperationException. */
+	default void setClientPreferIPv6ORPort(AutoBoolValue value) {
+		throw new UnsupportedOperationException("setClientPreferIPv6ORPort");
+	}
+
+	/**
 	 * Whether the client is on a Tor test network (Tor's TestingTorNetwork,
 	 * as chutney sets it), with directory authorities of its own (see
 	 * {@link ApplicationProperties#setTrustedDirectoryAuthorities(String[])}).

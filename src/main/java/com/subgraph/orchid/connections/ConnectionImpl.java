@@ -8,7 +8,6 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -216,6 +215,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
     private volatile BridgeConnectionFailure bridgeFailure;
     /* The socket (or the transport's) is connected: what fails now is TLS or the link handshake */
     private volatile boolean socketConnected;
+    private volatile InetAddress connectedAddress;
 
     BridgeConnectionFailure getBridgeFailure() {
         return bridgeFailure;
@@ -419,10 +419,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         if(layeredSocketFactory == null) {
             throw new IOException("no TLS socket factory for pluggable transports");
         }
-        final java.net.InetAddress lineAddress = ((BridgeRouter) router).getTransportAddress();
-        final InetSocketAddress address = (lineAddress != null)
-                ? new InetSocketAddress(lineAddress, router.getOnionPort())
-                : (InetSocketAddress) routerToSocketAddress(router);
+        final InetSocketAddress address = routerToSocketAddress(router);
         final Socket raw = transport.connect(address, ((BridgeRouter) router).getTransportArguments(), DEFAULT_CONNECT_TIMEOUT);
         if(raw == null || !raw.isConnected()) {
             throw new TransportException(BridgeConnectionFailure.TRANSPORT, "the pluggable transport \""+ transportName +"\" did not connect");
@@ -436,9 +433,22 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         }
     }
 
-    private SocketAddress routerToSocketAddress(Router router) {
-        final InetAddress address = router.getAddress().toInetAddress();
-        return new InetSocketAddress(address, router.getOnionPort());
+    /*
+     * The relay's IPv4 or IPv6 ORPort, as ClientUseIPv4, ClientUseIPv6 and
+     * ClientPreferIPv6ORPort choose; a bridge's line address.
+     */
+    private InetSocketAddress routerToSocketAddress(Router router) throws IOException {
+        final InetSocketAddress address = OrAddressChooser.choose(router, config);
+        if(address == null) {
+            throw new java.net.NoRouteToHostException("No address of this relay may be used (ClientUseIPv4, ClientUseIPv6)");
+        }
+        connectedAddress = address.getAddress();
+        return address;
+    }
+
+    /** The address the connection went to (for NETINFO), or null before it did. */
+    InetAddress getConnectedAddress() {
+        return connectedAddress;
     }
 
     public void sendCell(Cell cell) throws ConnectionIOException  {

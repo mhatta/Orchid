@@ -101,6 +101,8 @@ public class TrustedAuthorities {
             status.unsetV2Authority();
         } else if(flag.startsWith("orport=")) {
             status.setRouterPort( parser.parsePort(flag.substring(7)));
+        } else if(flag.startsWith("ipv6=")) {
+            status.setIPv6OrAddress(com.subgraph.orchid.data.OrPortAddresses.parseIPv6(flag.substring(5)));
         } else if(flag.startsWith("v3ident=")) {
             status.setV3Ident(HexDigest.createFromString(flag.substring(8)));
         }
