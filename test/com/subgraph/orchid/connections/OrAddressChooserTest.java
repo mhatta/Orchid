@@ -106,4 +106,26 @@ public class OrAddressChooserTest {
 		assertEquals(new InetSocketAddress(line, 443), OrAddressChooser.choose(b, config(true, false, AutoBoolValue.FALSE)));
 		assertTrue(OrAddressChooser.isReachable(b, config(true, false, AutoBoolValue.FALSE)));
 	}
+
+	private static Router relayAt(String v6) throws Exception {
+		final Router r = createNiceMock(Router.class);
+		expect(r.getAddress()).andStubReturn(V4);
+		expect(r.getOnionPort()).andStubReturn(9001);
+		expect(r.getIPv6OrAddress()).andStubReturn(new InetSocketAddress(InetAddress.getByName(v6), 9002));
+		replay(r);
+		return r;
+	}
+
+	@Test
+	public void testAddressesNoRelayHasAreNotUsed() throws Exception {
+		final TorConfigImpl c = config(false, true, AutoBoolValue.AUTO);
+		for(String s: new String[] { "::1", "::", "fe80::1", "fd00::1", "ff02::1" }) {
+			assertNull(s, OrAddressChooser.choose(relayAt(s), c));
+		}
+		// Preferred IPv6 that is internal: IPv4 instead
+		assertEquals(v4(), OrAddressChooser.choose(relayAt("::1"), config(true, true, AutoBoolValue.TRUE)));
+		// A test network (chutney) has them
+		c.setTestingTorNetwork(true);
+		assertEquals(new InetSocketAddress(InetAddress.getByName("::1"), 9002), OrAddressChooser.choose(relayAt("::1"), c));
+	}
 }

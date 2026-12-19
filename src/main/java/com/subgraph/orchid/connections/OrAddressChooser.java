@@ -54,7 +54,7 @@ public final class OrAddressChooser {
 		}
 		final InetSocketAddress v4 = (router.getAddress() == null) ? null
 				: new InetSocketAddress(router.getAddress().toInetAddress(), router.getOnionPort());
-		final InetSocketAddress v6 = usesIPv6(config) ? router.getIPv6OrAddress() : null;
+		final InetSocketAddress v6 = usesIPv6(config) ? publicIPv6(router, config) : null;
 		final boolean v4Allowed = config.getClientUseIPv4() && v4 != null;
 		if(prefersIPv6(config) && v6 != null) {
 			return v6;
@@ -63,6 +63,20 @@ public final class OrAddressChooser {
 			return v4;
 		}
 		return v6;
+	}
+
+	/*
+	 * The relay's IPv6 ORPort, unless it is an address no relay on the
+	 * Internet has (::1, fe80::/10 and the like), which only a test network
+	 * (chutney) uses.
+	 */
+	private static InetSocketAddress publicIPv6(Router router, TorConfig config) {
+		final InetSocketAddress v6 = router.getIPv6OrAddress();
+		if(v6 == null || config.getTestingTorNetwork()
+				|| com.subgraph.orchid.data.OrPortAddresses.isPublic(v6.getAddress())) {
+			return v6;
+		}
+		return null;
 	}
 
 	/** Whether the first hop can be this relay under the configuration. */
