@@ -307,18 +307,37 @@ public class CircuitPathChooser {
 		return false;
 	}
 
-	// Are routers r1 and r2 in the same /16 network
+	/*
+	 * Are routers r1 and r2 in the same network: the same IPv4 /16, or
+	 * (since 3.4.0) the same IPv6 /32, as Tor's EnforceDistinctSubnets
+	 * (router_addrs_in_same_network).
+	 */
 	private boolean areInSameSlash16(Router r1, Router r2) {
 		if(config != null && !config.getEnforceDistinctSubnets()) {
 			return false;
 		}
-		final IPv4Address a1 = r1.getAddress();
-		final IPv4Address a2 = r2.getAddress();
+		return inSameIPv4Slash16(r1.getAddress(), r2.getAddress())
+				|| inSameIPv6Slash32(r1.getIPv6OrAddress(), r2.getIPv6OrAddress());
+	}
+
+	static boolean inSameIPv4Slash16(IPv4Address a1, IPv4Address a2) {
 		if(a1 == null || a2 == null) {
 			return false;
 		}
 		final int mask = 0xFFFF0000;
 		return (a1.getAddressData() & mask) == (a2.getAddressData() & mask);
+	}
+
+	static boolean inSameIPv6Slash32(java.net.InetSocketAddress a1, java.net.InetSocketAddress a2) {
+		if(a1 == null || a2 == null || a1.getAddress() == null || a2.getAddress() == null) {
+			return false;
+		}
+		final byte[] b1 = a1.getAddress().getAddress();
+		final byte[] b2 = a2.getAddress().getAddress();
+		if(b1.length != 16 || b2.length != 16) {
+			return false;
+		}
+		return b1[0] == b2[0] && b1[1] == b2[1] && b1[2] == b2[2] && b1[3] == b2[3];
 	}
 	
 	private List<Router> filterForExitTargets(List<Router> routers, List<ExitTarget> exitTargets) {

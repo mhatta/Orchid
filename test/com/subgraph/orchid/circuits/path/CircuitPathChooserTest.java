@@ -89,4 +89,26 @@ public class CircuitPathChooserTest {
 		replay(r);
 		return r;
 	}
+
+	private static java.net.InetSocketAddress v6(String s) throws Exception {
+		return new java.net.InetSocketAddress(java.net.InetAddress.getByName(s), 443);
+	}
+
+	@Test
+	public void testSameIPv6Slash32() throws Exception {
+		org.junit.Assert.assertTrue(CircuitPathChooser.inSameIPv6Slash32(v6("2a02:16a8:1::1"), v6("2a02:16a8:ffff::2")));
+		org.junit.Assert.assertFalse(CircuitPathChooser.inSameIPv6Slash32(v6("2a02:16a8:1::1"), v6("2a02:16a9:1::1")));
+		org.junit.Assert.assertFalse(CircuitPathChooser.inSameIPv6Slash32(null, v6("2a02:16a8:1::1")));
+		org.junit.Assert.assertFalse(CircuitPathChooser.inSameIPv6Slash32(null, null));
+	}
+
+	@Test
+	public void testSameIPv4Slash16() {
+		org.junit.Assert.assertTrue(CircuitPathChooser.inSameIPv4Slash16(
+				com.subgraph.orchid.data.IPv4Address.createFromString("198.51.1.1"),
+				com.subgraph.orchid.data.IPv4Address.createFromString("198.51.200.9")));
+		org.junit.Assert.assertFalse(CircuitPathChooser.inSameIPv4Slash16(
+				com.subgraph.orchid.data.IPv4Address.createFromString("198.51.1.1"),
+				com.subgraph.orchid.data.IPv4Address.createFromString("198.52.1.1")));
+	}
 }
