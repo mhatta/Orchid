@@ -769,7 +769,8 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		return config.getSafeLogging() ? com.subgraph.orchid.logging.SafeLogging.SCRUBBED : target;
 	}
 
-	static boolean isInternalAddress(IPv4Address address) {
+	/* Public since 3.4.0: the first hop's address is checked with it too (OrAddressChooser). */
+	public static boolean isInternalAddress(IPv4Address address) {
 		final int a = address.getAddressData();
 		final int first = (a >>> 24) & 0xFF;
 		return first == 0							// "this network"

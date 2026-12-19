@@ -143,7 +143,7 @@ public class CloseAllConnectionsTest {
 	@Test(timeout = 30000)
 	public void testCloseAllConnectionsAbortsPendingConnection() throws Exception {
 		startSilentRelay();
-		cache = new ConnectionCacheImpl(new TorConfigImpl(), null);
+		cache = new ConnectionCacheImpl(loopbackRelays(), null);
 		final Router router = router();
 
 		final AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
@@ -164,5 +164,12 @@ public class CloseAllConnectionsTest {
 		cache.close();
 		assertTrue("close() did not abort the connection in progress", done2.await(3, TimeUnit.SECONDS));
 		assertConnectionFailure(failure2.get());
+	}
+
+	/* The relay listens on 127.0.0.1, an address only a test network gives relays (audit F5). */
+	static TorConfigImpl loopbackRelays() {
+		final TorConfigImpl config = new TorConfigImpl();
+		config.setTestingTorNetwork(true);
+		return config;
 	}
 }

@@ -128,4 +128,37 @@ public class OrAddressChooserTest {
 		c.setTestingTorNetwork(true);
 		assertEquals(new InetSocketAddress(InetAddress.getByName("::1"), 9002), OrAddressChooser.choose(relayAt("::1"), c));
 	}
+
+	private static Router relayAtIPv4(String v4, String v6) throws Exception {
+		final Router r = createNiceMock(Router.class);
+		expect(r.getAddress()).andStubReturn(IPv4Address.createFromString(v4));
+		expect(r.getOnionPort()).andStubReturn(9001);
+		expect(r.getIPv6OrAddress()).andStubReturn(v6 == null ? null : new InetSocketAddress(InetAddress.getByName(v6), 9002));
+		replay(r);
+		return r;
+	}
+
+	@Test
+	public void testInternalIPv4AddressesAreNotUsed() throws Exception {
+		final TorConfigImpl c = new TorConfigImpl();
+		for(String s: new String[] { "127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.7", "100.64.0.1", "224.0.0.1" }) {
+			assertNull(s, OrAddressChooser.choose(relayAtIPv4(s, null), c));
+		}
+		// The IPv6 ORPort, if allowed, is used instead
+		assertEquals(v6(), OrAddressChooser.choose(relayAtIPv4("127.0.0.1", "2001:db8::10"), c));
+		// A test network (chutney) has them
+		c.setTestingTorNetwork(true);
+		assertEquals(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 9001),
+				OrAddressChooser.choose(relayAtIPv4("127.0.0.1", null), c));
+	}
+
+	@Test
+	public void testABridgeIsReachedAtItsLineWhateverItIs() throws Exception {
+		final BridgeRouter b = createNiceMock(BridgeRouter.class);
+		expect(b.getAddress()).andStubReturn(IPv4Address.createFromString("127.0.0.1"));
+		expect(b.getOnionPort()).andStubReturn(4430);
+		expect(b.getTransportAddress()).andStubReturn(InetAddress.getByName("127.0.0.1"));
+		replay(b);
+		assertEquals(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 4430), OrAddressChooser.choose(b, new TorConfigImpl()));
+	}
 }

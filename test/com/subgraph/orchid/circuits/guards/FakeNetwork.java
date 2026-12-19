@@ -43,7 +43,7 @@ public class FakeNetwork {
 			id[19] = 1;
 			this.identity = HexDigest.createFromDigestBytes(id);
 			this.nickname = "relay"+ index;
-			this.address = IPv4Address.createFromString((10 + index / 250) +"."+ (index % 250) +".0.1");
+			this.address = IPv4Address.createFromString((20 + index / 250) +"."+ (index % 250) +".0.1");
 			this.guard = guard;
 			this.router = (Router) Proxy.newProxyInstance(Router.class.getClassLoader(), new Class<?>[] { Router.class }, new InvocationHandler() {
 				public Object invoke(Object proxy, Method m, Object[] args) {

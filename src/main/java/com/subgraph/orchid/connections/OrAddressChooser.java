@@ -52,7 +52,7 @@ public final class OrAddressChooser {
 			}
 			return new InetSocketAddress(line, router.getOnionPort());
 		}
-		final InetSocketAddress v4 = (router.getAddress() == null) ? null
+		final InetSocketAddress v4 = (router.getAddress() == null || !isPublicIPv4(router, config)) ? null
 				: new InetSocketAddress(router.getAddress().toInetAddress(), router.getOnionPort());
 		final InetSocketAddress v6 = usesIPv6(config) ? publicIPv6(router, config) : null;
 		final boolean v4Allowed = config.getClientUseIPv4() && v4 != null;
@@ -63,6 +63,17 @@ public final class OrAddressChooser {
 			return v4;
 		}
 		return v6;
+	}
+
+	/*
+	 * The relay's IPv4 address, unless it is one no relay on the Internet
+	 * has (127.0.0.0/8, 10.0.0.0/8 and the like, as ClientRejectInternalAddresses),
+	 * which only a test network (chutney) uses.  Audit F5: IPv6 was checked
+	 * and IPv4 was not.
+	 */
+	private static boolean isPublicIPv4(Router router, TorConfig config) {
+		return config.getTestingTorNetwork()
+				|| !com.subgraph.orchid.circuits.CircuitManagerImpl.isInternalAddress(router.getAddress());
 	}
 
 	/*

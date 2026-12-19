@@ -89,7 +89,7 @@ public class ConnectionTimeoutTest {
 		expect(router.getOnionPort()).andStubReturn(server.getLocalPort());
 		expect(router.getNickname()).andStubReturn("silent");
 		replay(router);
-		final ConnectionImpl c = new ConnectionImpl(new TorConfigImpl(), socket, router, null, false);
+		final ConnectionImpl c = new ConnectionImpl(CloseAllConnectionsTest.loopbackRelays(), socket, router, null, false);
 		c.setHandshakeTimeout(TIMEOUT);
 		return c;
 	}

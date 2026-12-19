@@ -54,7 +54,7 @@ public class CircuitPathChooserTest {
 	public void testInternalPathAvoidsTheTarget() throws Exception {
 		final java.util.List<Router> routers = new java.util.ArrayList<Router>();
 		for(int i = 0; i < 6; i++) {
-			routers.add(relay("r"+ i, "10."+ i +".0.1"));
+			routers.add(relay("r"+ i, "20."+ i +".0.1"));
 		}
 		final Directory directory = createNiceMock(Directory.class);
 		expect(directory.getAllRouters()).andStubReturn(routers);
