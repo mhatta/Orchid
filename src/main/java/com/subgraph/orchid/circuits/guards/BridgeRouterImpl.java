@@ -56,6 +56,19 @@ public class BridgeRouterImpl implements BridgeRouter {
 		return transportArguments;
 	}
 
+	/*
+	 * A bridge reached directly at an IPv6 address has that IPv6 ORPort, so
+	 * that no relay of its /32 joins it in a circuit (audit F6).  A
+	 * transport's line address is a placeholder, so it is not given.
+	 */
+	@Override
+	public java.net.InetSocketAddress getIPv6OrAddress() {
+		if(transport == null && transportAddress instanceof java.net.Inet6Address) {
+			return new java.net.InetSocketAddress(transportAddress, port);
+		}
+		return null;
+	}
+
 	@Override
 	public java.net.InetAddress getTransportAddress() {
 		return (transportAddress != null) ? transportAddress : address.toInetAddress();

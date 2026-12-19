@@ -64,4 +64,19 @@ public class BridgeRouterImplTest {
 		a.setIdentity(HexDigest.createFromString("0123456789ABCDEF0123456789ABCDEF01234567"));
 		assertEquals(true, set.contains(a));
 	}
+
+	private static final String FP = "4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E";
+
+	@Test
+	public void testAPlainIPv6BridgeHasItsIPv6ORPort() throws Exception {
+		final BridgeRouterImpl b = fromLine("[2001:db8::5]:443 "+ FP);
+		assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByName("2001:db8::5"), 443), b.getIPv6OrAddress());
+	}
+
+	@Test
+	public void testTransportsAndIPv4BridgesHaveNone() {
+		// The address of a WebTunnel line is a placeholder
+		org.junit.Assert.assertNull(fromLine("webtunnel [2001:db8::1]:443 "+ FP +" url=https://example.com/x").getIPv6OrAddress());
+		org.junit.Assert.assertNull(fromLine("192.0.2.1:443 "+ FP).getIPv6OrAddress());
+	}
 }
