@@ -389,11 +389,14 @@ consensus seems expired or not yet valid, and obfs4 bridges refuse the
 handshake.  Since 3.4.0 `TorClient#getClockSkew()` tells how far the local
 clock seems to be from the relays', in seconds (positive if it is ahead),
 from the time relays send when a connection opens, and Orchid warns in its
-log, at most once an hour, when it is more than an hour off.  It stays
-empty until two relays have been reached directly; through obfs4 bridges
-alone nothing is learned when the clock is that far off, since no
-connection completes.  An application may then suggest checking the clock
-when obfs4 bridges keep failing.
+log, at most once an hour, when it is more than an hour off.  Each relay
+counts once, and the value stays empty until three different relays have
+been reached directly, so that a single relay, such as the only bridge,
+cannot make Orchid tell the user to change the clock.  With one or two
+bridges it therefore stays empty, and through obfs4 bridges nothing is
+learned anyway when the clock is that far off, since no connection
+completes.  An application may then suggest checking the clock when
+obfs4 bridges keep failing.
 
 ### Traffic counters
 

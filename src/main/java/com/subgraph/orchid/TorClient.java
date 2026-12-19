@@ -414,8 +414,9 @@ public class TorClient implements AutoCloseable {
     /**
      * How far the local clock seems to be from the relays', in seconds:
      * positive if it is ahead, negative if it is behind.  It is the median
-     * of what the last relays connected to directly said in NETINFO, and is
-     * empty until two of them have.
+     * of what the last five different relays connected to directly said in
+     * NETINFO, one value for each relay, and is empty until three of them
+     * have, so that one relay (a bridge, say) cannot set it alone.
      * <p>
      * Tor needs a clock right to within about an hour: further out, the
      * consensus seems expired or not yet valid, and obfs4 bridges refuse

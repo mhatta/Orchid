@@ -68,7 +68,8 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 if(router instanceof BridgeRouter) {
                     bridgeFailures.succeeded();
                 }
-                clockSkew.record(conn.getRemoteTimestamp(), conn.getNetinfoMillis());
+                clockSkew.record((router.getIdentityHash() != null) ? router.getIdentityHash() : router,
+                        conn.getRemoteTimestamp(), conn.getNetinfoMillis());
                 conn.setPaddingWanted(isPaddingWanted());
                 return conn;
             } finally {
