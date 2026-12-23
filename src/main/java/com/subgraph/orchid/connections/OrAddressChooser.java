@@ -40,6 +40,24 @@ public final class OrAddressChooser {
 	}
 
 	/**
+	 * The relay's address of the other family than <code>tried</code>, if
+	 * the configuration allows it too, or null (bridges: always null).
+	 *
+	 * @since 3.5.0
+	 */
+	static InetSocketAddress otherFamily(Router router, TorConfig config, InetSocketAddress tried) {
+		if(router instanceof BridgeRouter || tried == null) {
+			return null;
+		}
+		if(tried.getAddress() instanceof java.net.Inet6Address) {
+			return (config.getClientUseIPv4() && router.getAddress() != null && isPublicIPv4(router, config))
+					? new InetSocketAddress(router.getAddress().toInetAddress(), router.getOnionPort()) : null;
+		}
+		final InetSocketAddress v6 = usesIPv6(config) ? publicIPv6(router, config) : null;
+		return (v6 != null && !v6.equals(tried)) ? v6 : null;
+	}
+
+	/**
 	 * The address and ORPort to connect to, or null when the configuration
 	 * allows none of the relay's addresses.
 	 */

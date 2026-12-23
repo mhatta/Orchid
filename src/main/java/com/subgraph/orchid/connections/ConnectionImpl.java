@@ -407,7 +407,17 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
 
         final String transportName = (router instanceof BridgeRouter) ? ((BridgeRouter) router).getTransportName() : null;
         if(transportName == null) {
-            socket.connect(routerToSocketAddress(router), DEFAULT_CONNECT_TIMEOUT);
+            final InetSocketAddress first = routerToSocketAddress(router);
+            try {
+                socket.connect(first, DEFAULT_CONNECT_TIMEOUT);
+            } catch (java.io.InterruptedIOException e) {
+                if(!(e instanceof SocketTimeoutException)) {
+                    throw e;
+                }
+                connectOtherFamily(first, e);
+            } catch (IOException e) {
+                connectOtherFamily(first, e);
+            }
         } else {
             connectThroughTransport(transportName);
         }
@@ -418,6 +428,37 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
             } else {
                 initializationTracker.notifyEvent(Tor.BOOTSTRAP_STATUS_HANDSHAKE_OR);
             }
+        }
+    }
+
+    /*
+     * The relay's address of the other family, when the first could not be
+     * reached and the configuration allows both (3.5.0): a network with
+     * broken IPv6 and ClientPreferIPv6ORPort 1, or the reverse, used to fail
+     * the relay outright.  The TLS of the link then runs over a plain socket,
+     * as over a transport's.  Bridges have one address, their line's.
+     */
+    private void connectOtherFamily(InetSocketAddress first, IOException failure) throws IOException {
+        final InetSocketAddress other = OrAddressChooser.otherFamily(router, config, first);
+        if(other == null || layeredSocketFactory == null || isClosed) {
+            throw failure;
+        }
+        logger.debug("Could not reach "+ SafeLogging.relay(router) +" over IPv"+ (first.getAddress() instanceof java.net.Inet6Address ? 6 : 4)
+                +", trying its other address");
+        final Socket raw = new Socket();
+        try {
+            raw.connect(other, DEFAULT_CONNECT_TIMEOUT);
+        } catch (IOException e) {
+            raw.close();
+            throw failure;
+        }
+        connectedAddress = other.getAddress();
+        final SSLSocket unused = socket;
+        socket = layeredSocketFactory.createLayeredSocket(raw, other.getAddress().getHostAddress(), other.getPort());
+        unused.close();
+        if(isClosed) {
+            socket.close();
+            throw new IOException("connection closed");
         }
     }
 

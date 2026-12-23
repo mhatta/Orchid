@@ -161,4 +161,29 @@ public class OrAddressChooserTest {
 		replay(b);
 		assertEquals(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 4430), OrAddressChooser.choose(b, new TorConfigImpl()));
 	}
+
+	/* 3.5.0: when the first address cannot be reached, the other family's, if allowed */
+	@Test
+	public void testTheOtherFamily() throws Exception {
+		final TorConfigImpl both = new TorConfigImpl();
+		assertEquals(v6(), OrAddressChooser.otherFamily(relay(true), both, v4()));
+		assertEquals(v4(), OrAddressChooser.otherFamily(relay(true), both, v6()));
+		assertNull(OrAddressChooser.otherFamily(relay(false), both, v4()));
+		// Only what the configuration allows
+		assertNull(OrAddressChooser.otherFamily(relay(true), config(false, true, AutoBoolValue.AUTO), v6()));
+		assertNull(OrAddressChooser.otherFamily(relay(true), config(true, false, AutoBoolValue.AUTO), v4()));
+		// Never an internal address
+		assertNull(OrAddressChooser.otherFamily(relayAt("::1"), both, v4()));
+		assertNull(OrAddressChooser.otherFamily(relayAtIPv4("127.0.0.1", "2001:db8::10"), both, v6()));
+	}
+
+	@Test
+	public void testABridgeHasNoOtherFamily() throws Exception {
+		final BridgeRouter b = createNiceMock(BridgeRouter.class);
+		expect(b.getAddress()).andStubReturn(V4);
+		expect(b.getOnionPort()).andStubReturn(443);
+		expect(b.getIPv6OrAddress()).andStubReturn(v6());
+		replay(b);
+		assertNull(OrAddressChooser.otherFamily(b, new TorConfigImpl(), v4()));
+	}
 }
