@@ -40,6 +40,7 @@ import com.subgraph.orchid.logging.SafeLogging;
 import com.subgraph.orchid.circuits.path.PathSelectionFailedException;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.ResolveResult;
+import com.subgraph.orchid.RelayInfo;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.StreamConnectFailedException;
@@ -523,7 +524,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 
 	public Stream openExitStreamTo(String hostname, int port)
 			throws InterruptedException, TimeoutException, OpenFailedException {
-		return openExitStreamTo(hostname, port, null);
+		return openExitStreamTo(hostname, port, (String) null);
 	}
 
 	@Override
@@ -534,6 +535,18 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 
 	@Override
 	public Stream openExitStreamTo(String hostname, int port, String isolationKey, long timeoutMillis)
+			throws InterruptedException, TimeoutException, OpenFailedException {
+		return openExitStreamTo(hostname, port, isolationKey, null, timeoutMillis);
+	}
+
+	@Override
+	public Stream openExitStreamTo(String hostname, int port, com.subgraph.orchid.StreamOptions options)
+			throws InterruptedException, TimeoutException, OpenFailedException {
+		final com.subgraph.orchid.StreamOptions o = (options == null) ? com.subgraph.orchid.StreamOptions.defaults() : options;
+		return openExitStreamTo(hostname, port, o.effectiveIsolationKey(), ExitConstraint.of(o), o.getTimeoutMillis());
+	}
+
+	private Stream openExitStreamTo(String hostname, int port, String isolationKey, ExitConstraint constraint, long timeoutMillis)
 			throws InterruptedException, TimeoutException, OpenFailedException {
 		final String name = normalizeHostname(hostname);
 		dormantController.noteClientActivity();
@@ -546,8 +559,10 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 			throw new OpenFailedException("IPv6 destinations are turned off (IPv6Traffic)");
 		}
 		checkIsolationGroupLimit(isolationKey);
-		circuitCreationTask.predictPort(port);
-		return pendingExitStreams.openExitStream(name, port, isolationKey, timeoutMillis);
+		if(constraint == null) {
+			circuitCreationTask.predictPort(port);
+		}
+		return pendingExitStreams.openExitStream(name, port, isolationKey, constraint, timeoutMillis);
 	}
 
 	/**
@@ -825,6 +840,18 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	@Override
 	public ResolveResult resolve(String hostname, String isolationKey, long timeoutMillis)
 			throws InterruptedException, TimeoutException, OpenFailedException {
+		return resolve(hostname, isolationKey, null, false, timeoutMillis);
+	}
+
+	@Override
+	public ResolveResult resolve(String hostname, com.subgraph.orchid.StreamOptions options)
+			throws InterruptedException, TimeoutException, OpenFailedException {
+		final com.subgraph.orchid.StreamOptions o = (options == null) ? com.subgraph.orchid.StreamOptions.defaults() : options;
+		return resolve(hostname, o.effectiveIsolationKey(), ExitConstraint.of(o), o.isReportInternalAnswers(), o.getTimeoutMillis());
+	}
+
+	private ResolveResult resolve(String hostname, String isolationKey, ExitConstraint constraint, boolean reportInternal, long timeoutMillis)
+			throws InterruptedException, TimeoutException, OpenFailedException {
 		final String name = normalizeHostname(hostname);
 		if(name.endsWith(".onion")) {
 			throw new OpenFailedException("An onion service has no address to look up");
@@ -838,16 +865,22 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		dormantController.noteClientActivity();
 		checkClientProtocols();
 		checkIsolationGroupLimit(isolationKey);
-		final ResolveAnswer answer = pendingExitStreams.resolve(name, isolationKey, timeoutMillis);
+		final ResolveAnswer answer = pendingExitStreams.resolve(name, isolationKey, constraint, timeoutMillis);
 		final List<byte[]> kept = keepPublicAnswers(answer.getAddresses(), config.getTestingTorNetwork());
-		if(kept.isEmpty() && !answer.getAddresses().isEmpty()) {
+		if(kept.isEmpty() && !answer.getAddresses().isEmpty() && !reportInternal) {
 			throw new OpenFailedException("The exit answered "+ forLogging(name) +" with internal addresses only");
 		}
 		final List<InetAddress> addresses = new ArrayList<InetAddress>();
-		for(byte[] a: kept) {
-			addresses.add(addressOf(name, a));
+		final List<InetAddress> internal = new ArrayList<InetAddress>();
+		for(byte[] a: answer.getAddresses()) {
+			if(kept.contains(a)) {	// the same arrays: keepPublicAnswers() copies none
+				addresses.add(addressOf(name, a));
+			} else if(reportInternal) {
+				internal.add(addressOf(name, a));
+			}
 		}
-		return new ResolveResult(name, addresses, answer.getTtl());
+		final Router exit = answer.getExitRouter();
+		return new ResolveResult(name, addresses, answer.getTtl(), internal, exit == null ? null : RelayInfo.of(exit));
 	}
 
 	/*

@@ -99,7 +99,9 @@ public class OrchidSocketFlushTest {
 
     private static Socket connectedSocket(FakeStream stream) throws Exception {
         final TorClient tor = EasyMock.createNiceMock(TorClient.class);
-        EasyMock.expect(tor.openExitStreamTo("example.com", 80, null, 0L)).andReturn(stream).anyTimes();
+        // Since 3.5.0 sockets open their streams with StreamOptions
+        EasyMock.expect(tor.openExitStreamTo(EasyMock.eq("example.com"), EasyMock.eq(80),
+                EasyMock.<com.subgraph.orchid.StreamOptions>anyObject())).andReturn(stream).anyTimes();
         EasyMock.replay(tor);
         return new OrchidSocketFactory(tor).createSocket("example.com", 80);
     }

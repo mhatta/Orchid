@@ -178,6 +178,36 @@ public interface CircuitManager {
 		throw new OpenFailedException("Name lookups through exits are not supported by "+ getClass().getName());
 	}
 
+	/**
+	 * Open a stream with these options: see {@link TorClient#openExitStreamTo(String, int, StreamOptions)}.
+	 * The default implementation knows only the isolation key and the
+	 * timeout, and refuses an exit constraint.
+	 *
+	 * @since 3.5.0
+	 */
+	default Stream openExitStreamTo(String hostname, int port, StreamOptions options) throws InterruptedException, TimeoutException, OpenFailedException {
+		if(options != null && options.hasExitConstraint()) {
+			throw new UnsupportedOperationException("exit constraints");
+		}
+		return (options == null) ? openExitStreamTo(hostname, port)
+				: openExitStreamTo(hostname, port, options.effectiveIsolationKey(), options.getTimeoutMillis());
+	}
+
+	/**
+	 * Look up a name with these options: see {@link TorClient#resolve(String, StreamOptions)}.
+	 * The default implementation knows only the isolation key and the
+	 * timeout, and refuses an exit constraint.
+	 *
+	 * @since 3.5.0
+	 */
+	default ResolveResult resolve(String hostname, StreamOptions options) throws InterruptedException, TimeoutException, OpenFailedException {
+		if(options != null && (options.hasExitConstraint() || options.isReportInternalAnswers())) {
+			throw new UnsupportedOperationException("exit constraints");
+		}
+		return (options == null) ? resolve(hostname, null, 0)
+				: resolve(hostname, options.effectiveIsolationKey(), options.getTimeoutMillis());
+	}
+
 	/** See {@link #openExitStreamTo(String, int, String)}. */
 	default Stream openExitStreamTo(IPv4Address address, int port, String isolationKey) throws InterruptedException, TimeoutException, OpenFailedException {
 		if(isolationKey != null) {

@@ -209,10 +209,22 @@ public class CircuitCreationTask implements Runnable {
         final List<StreamExitRequest> pendingExitStreams = circuitManager.getPendingExitStreams();
         final List<PredictedPortTarget> predictedPorts = predictor.getPredictedPortTargets();
         final List<ExitTarget> exitTargets = new ArrayList<ExitTarget>();
+        final java.util.Map<ExitConstraint, List<ExitTarget>> constrained = new java.util.LinkedHashMap<ExitConstraint, List<ExitTarget>>();
         for(StreamExitRequest streamRequest: pendingExitStreams) {
             if(!streamRequest.isReserved() && countCircuitsSupportingTarget(streamRequest, false) == 0) {
-                exitTargets.add(streamRequest);
+                final ExitConstraint c = streamRequest.getExitConstraint();
+                if(c == null) {
+                    exitTargets.add(streamRequest);
+                } else {
+                    if(!constrained.containsKey(c)) {
+                        constrained.put(c, new ArrayList<ExitTarget>());
+                    }
+                    constrained.get(c).add(streamRequest);
+                }
             }
+        }
+        for(java.util.Map.Entry<ExitConstraint, List<ExitTarget>> e: constrained.entrySet()) {
+            buildCircuitForConstrainedTargets(e.getKey(), e.getValue());
         }
         for(PredictedPortTarget ppt: predictedPorts) {
             if(countCircuitsSupportingTarget(ppt, true) < 2) {
@@ -267,6 +279,35 @@ public class CircuitCreationTask implements Runnable {
 
         logger.debug("Building new circuit to handle "+ exitTargets.size() +" pending streams and predicted ports");
         launchBuildTaskForTargets(exitTargets);
+    }
+
+    /*
+     * Requests whose exit is constrained (StreamOptions, 3.5.0) get circuits
+     * of their own, one per constraint, to an exit the constraint accepts.
+     * When no relay can be such an exit, they fail at once: retrying could
+     * not help, and leaving from another exit would defeat the purpose.
+     */
+    private void buildCircuitForConstrainedTargets(final ExitConstraint constraint, List<ExitTarget> targets) {
+        if(!directory.haveMinimumRouterInfo() || circuitManager.getPendingCircuitCount() >= MAX_PENDING_CIRCUITS) {
+            return;
+        }
+        final Router exitRouter = pathChooser.chooseExitNodeForConstraint(targets, new java.util.function.Predicate<Router>() {
+            public boolean test(Router r) {
+                return constraint.accepts(r);
+            }
+        }, constraint.isPinned());
+        if(exitRouter == null) {
+            final String message = "No usable relay can be "+ constraint.describe() +" for this destination";
+            logger.info(message);
+            for(ExitTarget t: targets) {
+                ((StreamExitRequest) t).setNoMatchingExit(message);
+            }
+            return;
+        }
+        logger.debug("Building new circuit to a constrained exit for "+ targets.size() +" pending streams");
+        final Circuit circuit = circuitManager.createNewExitCircuit(exitRouter);
+        final CircuitCreationRequest request = new CircuitCreationRequest(pathChooser, circuit, buildHandler, false);
+        launch(new CircuitBuildTask(request, connectionCache, initializationTracker));
     }
 
     private void launchBuildTaskForTargets(List<ExitTarget> exitTargets) {

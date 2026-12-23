@@ -535,6 +535,71 @@ public class TorClient implements AutoCloseable {
         return new OrchidSocketFactory(this, true, isolationKey);
     }
 
+    /**
+     * Open a stream with these options: an isolation key or circuits of
+     * its own, an exit in some countries or one exit relay, a timeout.  See
+     * {@link StreamOptions}.  Exit constraints do not apply to onion
+     * services, which have no exit.
+     *
+     * @throws OpenFailedException as {@link #openExitStreamTo(String, int, String, long)},
+     *         and at once if no relay in the consensus can be the exit asked for
+     * @since 3.5.0
+     */
+    public Stream openExitStreamTo(String hostname, int port, StreamOptions options) throws InterruptedException, TimeoutException, OpenFailedException {
+        ensureStarted();
+        return circuitManager.openExitStreamTo(hostname, port, options);
+    }
+
+    /**
+     * Look up a name through an exit, as {@link #resolve(String, String, long)},
+     * with these options.  The result names the exit that answered
+     * ({@link ResolveResult#getExit()}).
+     *
+     * @since 3.5.0
+     */
+    public ResolveResult resolve(String hostname, StreamOptions options) throws InterruptedException, TimeoutException, OpenFailedException {
+        ensureStarted();
+        return circuitManager.resolve(hostname, options);
+    }
+
+    /**
+     * A SocketFactory whose sockets make their streams with these options.
+     * With {@link StreamOptions.Builder#freshCircuit()} every socket gets
+     * circuits of its own.
+     *
+     * @since 3.5.0
+     */
+    public SocketFactory getSocketFactory(StreamOptions options) {
+        return new OrchidSocketFactory(this, true, options);
+    }
+
+    /**
+     * The circuit a stream goes over, as {@link #getCircuits()} describes
+     * circuits: its relays, first hop first (for an exit stream the last is
+     * the exit), with their fingerprints, addresses and countries.  Null if
+     * the stream is not Orchid's.  Taken when called: a closed circuit is
+     * described as closed.
+     *
+     * @since 3.5.0
+     */
+    public CircuitInfo getCircuitInfo(Stream stream) {
+        if(stream == null || !(stream.getCircuit() instanceof com.subgraph.orchid.circuits.CircuitImpl)) {
+            return null;
+        }
+        return ((com.subgraph.orchid.circuits.CircuitImpl) stream.getCircuit()).getInfo();
+    }
+
+    /**
+     * The circuit a socket of {@link #getSocketFactory(StreamOptions)} (or
+     * of another of Orchid's socket factories) goes over, or null if it is
+     * not connected or not Orchid's.  See {@link #getCircuitInfo(Stream)}.
+     *
+     * @since 3.5.0
+     */
+    public CircuitInfo getCircuitInfo(java.net.Socket socket) {
+        return getCircuitInfo(OrchidSocketFactory.getStream(socket));
+    }
+
     private synchronized void ensureStarted() {
         if(!isStarted) {
             throw new IllegalStateException("Must call start() first");

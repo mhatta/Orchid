@@ -419,8 +419,11 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         return false;
     }
 
-    /** A snapshot of the circuit for applications: see TorClient#getCircuits(). */
-    CircuitInfo getInfo() {
+    /**
+     * A snapshot of the circuit for applications: see TorClient#getCircuits()
+     * and (since 3.5.0) TorClient#getCircuitInfo(Stream).  For Orchid's own use.
+     */
+    public CircuitInfo getInfo() {
         final List<RelayInfo> path = new ArrayList<RelayInfo>();
         for(CircuitNode node: nodeList) {
             final Router r = node.getRouter();

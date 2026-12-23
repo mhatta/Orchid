@@ -51,6 +51,7 @@ public final class RelayInfo {
 	private final String countryCode;
 	private final String address;
 	private final int orPort;
+	private final String ipv6OrAddress;
 	private final String version;
 	private final int bandwidth;
 	private final Set<String> flags;
@@ -60,11 +61,12 @@ public final class RelayInfo {
 	 * Only the identity: the other properties are not known.
 	 */
 	public RelayInfo(String fingerprint, String nickname, String countryCode) {
-		this(fingerprint, nickname, countryCode, null, 0, null, -1, Collections.<String>emptySet());
+		this(fingerprint, nickname, countryCode, null, 0, null, -1, Collections.<String>emptySet(), null);
 	}
 
 	private RelayInfo(String fingerprint, String nickname, String countryCode, String address, int orPort,
-			String version, int bandwidth, Set<String> flags) {
+			String version, int bandwidth, Set<String> flags, String ipv6OrAddress) {
+		this.ipv6OrAddress = ipv6OrAddress;
 		this.fingerprint = fingerprint;
 		this.nickname = nickname;
 		// "??" is how the GeoIP service says it does not know.
@@ -97,7 +99,8 @@ public final class RelayInfo {
 		addFlag(flags, FLAG_VALID, r.isValid());
 		return new RelayInfo(id == null ? null : id.toString().toUpperCase(Locale.ROOT), r.getNickname(), r.getCountryCode(),
 				a == null ? null : a.toString(), r.getOnionPort(), r.getVersion(),
-				r.hasBandwidth() ? r.getEstimatedBandwidth() : -1, Collections.unmodifiableSet(flags));
+				r.hasBandwidth() ? r.getEstimatedBandwidth() : -1, Collections.unmodifiableSet(flags),
+				r.getIPv6OrAddress() == null ? null : com.subgraph.orchid.data.OrPortAddresses.format(r.getIPv6OrAddress()));
 	}
 
 	private static void addFlag(Set<String> flags, String flag, boolean has) {
@@ -142,6 +145,18 @@ public final class RelayInfo {
 	 */
 	public int getOrPort() {
 		return orPort;
+	}
+
+	/**
+	 * The relay's IPv6 ORPort as the directory writes it
+	 * ("[2001:db8::1]:443"), or null if it has none or it is not known.
+	 * For a bridge reached at an IPv6 address without a transport, the
+	 * address of its bridge line.
+	 *
+	 * @since 3.5.0
+	 */
+	public String getIPv6OrAddress() {
+		return ipv6OrAddress;
 	}
 
 	/**

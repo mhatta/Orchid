@@ -21,6 +21,8 @@ import java.util.concurrent.TimeUnit;
 import com.subgraph.orchid.ApplicationProperties;
 import com.subgraph.orchid.CircuitInfo;
 import com.subgraph.orchid.ResolveResult;
+import com.subgraph.orchid.Stream;
+import com.subgraph.orchid.StreamOptions;
 import com.subgraph.orchid.TorClient;
 import com.subgraph.orchid.TorConfig;
 
@@ -106,6 +108,7 @@ public final class ChutneyCheck {
 				answered = e.getMessage().contains("does not exist");
 			}
 			check("RELAY_RESOLVE answered", answered);
+			checkStreamOptions(client, echo.port(), readExitFingerprints(new File(args[0])));
 			if(onion != null) {
 				check("onion service", echoThroughOnionService(client, onion));
 			} else {
@@ -168,6 +171,79 @@ public final class ChutneyCheck {
 		}
 		check("threads ended (obfs4 client)", client.awaitTermination(0, TimeUnit.SECONDS));
 		return true;
+	}
+
+	/*
+	 * StreamOptions (3.5.0): a stream pinned to each exit leaves from it,
+	 * and TorClient#getCircuitInfo(Socket) says so; a fresh circuit per
+	 * socket; an exit nobody can be fails at once.  Every relay of chutney
+	 * is on 127.0.0.1, which GeoIP knows no country for, so a country
+	 * constraint must fail at once too.
+	 */
+	private static void checkStreamOptions(TorClient client, int echoPort, List<String> exits) throws Exception {
+		check("exit relays found", !exits.isEmpty());
+		for(String fp: exits) {
+			final StreamOptions o = StreamOptions.builder().exitFingerprint(fp).freshCircuit().timeoutMillis(STREAM_TIMEOUT_MS).build();
+			final Socket s = client.getSocketFactory(o).createSocket("127.0.0.1", echoPort);
+			final CircuitInfo ci = client.getCircuitInfo(s);
+			final String last = (ci == null || ci.getPath().isEmpty()) ? null : ci.getPath().get(ci.getPath().size() - 1).getFingerprint();
+			log("pinned "+ fp.substring(0, 8) +": circuit "+ (ci == null ? null : ci.getPath().size() +" relays, exit "+ last));
+			check("stream leaves from the pinned exit "+ fp.substring(0, 8), fp.equals(last) && echoThrough(s));
+		}
+		final StreamOptions fresh = StreamOptions.builder().freshCircuit().timeoutMillis(STREAM_TIMEOUT_MS).build();
+		final Socket a = client.getSocketFactory(fresh).createSocket("127.0.0.1", echoPort);
+		final Socket b = client.getSocketFactory(fresh).createSocket("127.0.0.1", echoPort);
+		final Stream sa = com.subgraph.orchid.sockets.OrchidSocketFactory.getStream(a);
+		final Stream sb = com.subgraph.orchid.sockets.OrchidSocketFactory.getStream(b);
+		check("fresh circuits differ", sa != null && sb != null && sa.getCircuit() != sb.getCircuit());
+		a.close();
+		b.close();
+		check("an exit nobody can be fails at once",
+				failsQuickly(client, StreamOptions.builder().exitFingerprint("0000000000000000000000000000000000000001").build(), echoPort));
+		check("a country no relay is in fails at once",
+				failsQuickly(client, StreamOptions.builder().exitCountries("DE").build(), echoPort));
+		try {
+			final ResolveResult r = client.resolve("localhost", StreamOptions.builder().exitFingerprint(exits.get(0))
+					.reportInternalAnswers().timeoutMillis(STREAM_TIMEOUT_MS).build());
+			log("localhost through "+ exits.get(0).substring(0, 8) +": "+ r.getAddresses() +" internal "+ r.getInternalAddresses());
+			check("RELAY_RESOLVE names its exit", r.getExit() != null && exits.get(0).equals(r.getExit().getFingerprint()));
+		} catch(com.subgraph.orchid.OpenFailedException e) {
+			log("localhost through a pinned exit: "+ e.getMessage() +" (no resolver at the exit)");
+		}
+	}
+
+	private static boolean failsQuickly(TorClient client, StreamOptions o, int port) throws Exception {
+		final long t0 = System.currentTimeMillis();
+		try {
+			client.openExitStreamTo("127.0.0.1", port, o).close();
+			return false;
+		} catch(com.subgraph.orchid.OpenFailedException e) {
+			final long ms = System.currentTimeMillis() - t0;
+			log("  "+ o +": "+ e.getMessage() +" after "+ ms +" ms");
+			return ms < 15000;
+		}
+	}
+
+	/* The fingerprints of the exit relays (nodes tagged "r"), 40 upper-case hex digits */
+	static List<String> readExitFingerprints(File nodes) throws IOException {
+		final List<String> result = new ArrayList<String>();
+		final File[] dirs = nodes.listFiles();
+		if(dirs == null) {
+			return result;
+		}
+		Arrays.sort(dirs);
+		for(File d: dirs) {
+			if(!d.getName().matches("\\d+r")) {
+				continue;
+			}
+			for(String l: readLines(new File(d, "fingerprint"))) {
+				final String[] f = l.trim().split(" ");
+				if(f.length == 2) {
+					result.add(f[1].toUpperCase(java.util.Locale.ROOT));
+				}
+			}
+		}
+		return result;
 	}
 
 	/*

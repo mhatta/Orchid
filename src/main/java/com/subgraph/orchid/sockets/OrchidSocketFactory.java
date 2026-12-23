@@ -18,14 +18,14 @@ import com.subgraph.orchid.TorClient;
 public class OrchidSocketFactory extends SocketFactory {
 	private final TorClient torClient;
 	private final boolean exceptionOnLocalBind;
-	private final String isolationKey;
+	private final com.subgraph.orchid.StreamOptions options;
 	
 	public OrchidSocketFactory(TorClient torClient) {
 		this(torClient, true);
 	}
 
 	public OrchidSocketFactory(TorClient torClient, boolean exceptionOnLocalBind) {
-		this(torClient, exceptionOnLocalBind, null);
+		this(torClient, exceptionOnLocalBind, (String) null);
 	}
 
 	/**
@@ -33,9 +33,38 @@ public class OrchidSocketFactory extends SocketFactory {
 	 *        with streams with the same key (null: the shared circuits)
 	 */
 	public OrchidSocketFactory(TorClient torClient, boolean exceptionOnLocalBind, String isolationKey) {
+		this(torClient, exceptionOnLocalBind, com.subgraph.orchid.StreamOptions.builder().isolationKey(isolationKey).build());
+	}
+
+	/**
+	 * @param options how the streams of this factory's sockets are made:
+	 *        isolation, exit, timeout.  With
+	 *        {@link com.subgraph.orchid.StreamOptions.Builder#freshCircuit()}
+	 *        each socket gets circuits of its own.  The timeout of
+	 *        Socket#connect(SocketAddress, int), if given, replaces the
+	 *        options' own.
+	 * @since 3.5.0
+	 */
+	public OrchidSocketFactory(TorClient torClient, boolean exceptionOnLocalBind, com.subgraph.orchid.StreamOptions options) {
 		this.torClient = torClient;
 		this.exceptionOnLocalBind = exceptionOnLocalBind;
-		this.isolationKey = isolationKey;
+		this.options = options;
+	}
+
+	/**
+	 * The Tor stream a socket of an Orchid socket factory is connected
+	 * over, or null if the socket is not such a socket or not connected.
+	 * See {@link TorClient#getCircuitInfo(Socket)}.
+	 *
+	 * @since 3.5.0
+	 */
+	public static com.subgraph.orchid.Stream getStream(Socket socket) {
+		if(socket instanceof AndroidSocket) {
+			return ((AndroidSocket) socket).getOrchidImpl().getConnectedStream();
+		} else if(socket instanceof DesktopSocket) {
+			return ((DesktopSocket) socket).impl.getConnectedStream();
+		}
+		return null;
 	}
 
     @Override
@@ -119,33 +148,42 @@ public class OrchidSocketFactory extends SocketFactory {
 	}
 	
 	private Socket createSocketInstance() throws SocketException {
-		final OrchidSocketImpl impl = new OrchidSocketImpl(torClient, isolationKey);
+		final OrchidSocketImpl impl = new OrchidSocketImpl(torClient, options);
 		if(Tor.isAndroidRuntime()) {
 			return new AndroidSocket(impl);
 		} else {
-			// call protected constructor
-			return new Socket(impl) {
-				/*
-				 * Since JDK 13 (JEP 353) java.net.Socket wraps the stream of a
-				 * custom SocketImpl in Socket$SocketOutputStream, which does
-				 * not pass flush() on.  TorOutputStream sends a partly filled
-				 * cell only on flush(), so a request shorter than a cell would
-				 * wait until the stream is closed.  Pass flush() on ourselves.
-				 */
+			return new DesktopSocket(impl);
+		}
+	}
+
+	/* A Socket over an OrchidSocketImpl, outside Android */
+	private static final class DesktopSocket extends Socket {
+		private final OrchidSocketImpl impl;
+
+		DesktopSocket(final OrchidSocketImpl impl) throws SocketException {
+			super(impl);	// the protected constructor
+			this.impl = impl;
+		}
+
+		/*
+		 * Since JDK 13 (JEP 353) java.net.Socket wraps the stream of a
+		 * custom SocketImpl in Socket$SocketOutputStream, which does
+		 * not pass flush() on.  TorOutputStream sends a partly filled
+		 * cell only on flush(), so a request shorter than a cell would
+		 * wait until the stream is closed.  Pass flush() on ourselves.
+		 */
+		@Override
+		public OutputStream getOutputStream() throws IOException {
+			final OutputStream out = super.getOutputStream();
+			final OutputStream raw = impl.getOutputStream();
+			return new FilterOutputStream(out) {
 				@Override
-				public OutputStream getOutputStream() throws IOException {
-					final OutputStream out = super.getOutputStream();
-					final OutputStream raw = impl.getOutputStream();
-					return new FilterOutputStream(out) {
-						@Override
-						public void write(byte[] b, int off, int len) throws IOException {
-							out.write(b, off, len);
-						}
-						@Override
-						public void flush() throws IOException {
-							raw.flush();
-						}
-					};
+				public void write(byte[] b, int off, int len) throws IOException {
+					out.write(b, off, len);
+				}
+				@Override
+				public void flush() throws IOException {
+					raw.flush();
 				}
 			};
 		}

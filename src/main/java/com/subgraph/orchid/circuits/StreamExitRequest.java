@@ -22,6 +22,9 @@ public class StreamExitRequest implements ExitTarget {
 	private final String isolationKey;
 	/* A RELAY_RESOLVE of hostname rather than a stream (3.2.0) */
 	private final boolean resolve;
+	/* Which relays may be the exit, or null for any (StreamOptions, 3.5.0) */
+	private volatile ExitConstraint exitConstraint;
+	@GuardedBy("requestCompletionLock") private String exitFailureMessage;
 	
 	@GuardedBy("requestCompletionLock") private CompletionStatus completionStatus;	
 	@GuardedBy("requestCompletionLock") private Stream stream;
@@ -106,6 +109,28 @@ public class StreamExitRequest implements ExitTarget {
 	/** The stream isolation key, or null.  See ExitCircuitImpl#claimIsolation(). */
 	String getIsolationKey() {
 		return isolationKey;
+	}
+
+	/* Set before the request is pending */
+	void setExitConstraint(ExitConstraint constraint) {
+		this.exitConstraint = constraint;
+	}
+
+	ExitConstraint getExitConstraint() {
+		return exitConstraint;
+	}
+
+	/*
+	 * No relay can be the exit the request asks for: fail it at once, with
+	 * this message, rather than retry until the deadline.
+	 */
+	void setNoMatchingExit(String message) {
+		synchronized (requestCompletionLock) {
+			if(completionStatus == CompletionStatus.NOT_COMPLETED && !abandoned) {
+				exitFailureMessage = message;
+				newStatus(CompletionStatus.EXIT_FAILURE);
+			}
+		}
 	}
 
 	public synchronized void setStreamTimeout(long timeout) {
@@ -210,7 +235,7 @@ public class StreamExitRequest implements ExitTarget {
 			case NOT_COMPLETED:
 				throw new IllegalStateException("Request not completed");
 			case EXIT_FAILURE:
-				throw new OpenFailedException("Failure at exit node");
+				throw new OpenFailedException(exitFailureMessage != null ? exitFailureMessage : "Failure at exit node");
 			case TIMEOUT:
 				throw new TimeoutException();
 			case STREAM_OPEN_FAILURE:

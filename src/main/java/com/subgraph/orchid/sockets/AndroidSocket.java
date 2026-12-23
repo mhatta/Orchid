@@ -27,6 +27,10 @@ public class AndroidSocket extends Socket {
         this.impl = impl;
     }
 
+    OrchidSocketImpl getOrchidImpl() {
+        return impl;
+    }
+
     @Override
     public void connect(SocketAddress endpoint) throws IOException {
         connect(endpoint, 0);

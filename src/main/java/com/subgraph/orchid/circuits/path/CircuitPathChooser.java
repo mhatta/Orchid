@@ -229,6 +229,38 @@ public class CircuitPathChooser {
 		return nodeChooser.chooseExitNode(routers);
 	}
 	
+	/**
+	 * An exit for requests that all carry the same constraint
+	 * (StreamOptions, 3.5.0): among the relays it accepts, those whose
+	 * policy allows every target, chosen by bandwidth as other exits and
+	 * through ExitNodes, ExcludeExitNodes and StrictNodes.  A relay pinned
+	 * by fingerprint need not have the Exit flag, as with Tor's ExitNodes;
+	 * a country alone takes relays with the flag.  Null if none fits: the
+	 * requests must then fail rather than leave from another exit.
+	 */
+	public Router chooseExitNodeForConstraint(List<ExitTarget> targets, java.util.function.Predicate<Router> constraint, boolean pinned) {
+		final List<Router> candidates = new ArrayList<Router>();
+		for(Router r: nodeChooser.getUsableRouters(true)) {
+			if(r.isBadExit() || !constraint.test(r) || (!pinned && !r.isExit())) {
+				continue;
+			}
+			boolean all = true;
+			for(ExitTarget t: targets) {
+				if(!routerSupportsTarget(r, t)) {
+					all = false;
+					break;
+				}
+			}
+			if(all) {
+				candidates.add(r);
+			}
+		}
+		if(candidates.isEmpty()) {
+			return null;
+		}
+		return nodeChooser.chooseExitNode(candidates);
+	}
+
 	private List<Router> getUsableExitRouters() {
 		final List<Router> result = new ArrayList<Router>();
 		for(Router r: nodeChooser.getUsableRouters(true)) {

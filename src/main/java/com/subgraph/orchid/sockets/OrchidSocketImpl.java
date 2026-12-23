@@ -22,19 +22,33 @@ import java.util.concurrent.locks.Lock;
 
 public class OrchidSocketImpl extends SocketImpl {
 	private final TorClient torClient;
-	private final String isolationKey;
+	private final com.subgraph.orchid.StreamOptions options;
 
 	private Lock streamLock = Threading.lock("stream");
 	private Stream stream;
 	
 	OrchidSocketImpl(TorClient torClient) {
-		this(torClient, null);
+		this(torClient, (String) null);
 	}
 
 	OrchidSocketImpl(TorClient torClient, String isolationKey) {
+		this(torClient, com.subgraph.orchid.StreamOptions.builder().isolationKey(isolationKey).build());
+	}
+
+	OrchidSocketImpl(TorClient torClient, com.subgraph.orchid.StreamOptions options) {
 		this.torClient = torClient;
-		this.isolationKey = isolationKey;
+		this.options = (options == null) ? com.subgraph.orchid.StreamOptions.defaults() : options;
 		this.fd = new FileDescriptor();
+	}
+
+	/* The stream once connected, or null (TorClient#getCircuitInfo(Socket)) */
+	Stream getConnectedStream() {
+		streamLock.lock();
+		try {
+			return stream;
+		} finally {
+			streamLock.unlock();
+		}
 	}
 
 	/* SO_TIMEOUT, applied to the stream's input */
@@ -142,7 +156,9 @@ public class OrchidSocketImpl extends SocketImpl {
 			throw new SocketException("Already connected");
 
 		try {
-			stream = torClient.openExitStreamTo(host, port, isolationKey, timeout);
+			// The connect() timeout, if given, replaces the options' own
+			stream = torClient.openExitStreamTo(host, port,
+					(timeout > 0) ? options.toBuilder().timeoutMillis(timeout).build() : options);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new SocketException("connect() interrupted");

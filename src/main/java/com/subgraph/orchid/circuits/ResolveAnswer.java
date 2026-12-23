@@ -27,11 +27,28 @@ final class ResolveAnswer {
 	private final boolean transientError;
 	private final boolean nontransientError;
 
+	/* The exit that answered (3.5.0), or null */
+	private final com.subgraph.orchid.Router exitRouter;
+
 	private ResolveAnswer(List<byte[]> addresses, int ttl, boolean transientError, boolean nontransientError) {
+		this(addresses, ttl, transientError, nontransientError, null);
+	}
+
+	private ResolveAnswer(List<byte[]> addresses, int ttl, boolean transientError, boolean nontransientError, com.subgraph.orchid.Router exitRouter) {
 		this.addresses = Collections.unmodifiableList(addresses);
 		this.ttl = ttl;
 		this.transientError = transientError;
 		this.nontransientError = nontransientError;
+		this.exitRouter = exitRouter;
+	}
+
+	/* This answer, as given by this exit */
+	ResolveAnswer fromExit(com.subgraph.orchid.Router exit) {
+		return new ResolveAnswer(addresses, ttl, transientError, nontransientError, exit);
+	}
+
+	com.subgraph.orchid.Router getExitRouter() {
+		return exitRouter;
 	}
 
 	static ResolveAnswer parse(byte[] payload) {

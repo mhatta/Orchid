@@ -65,7 +65,7 @@ public class OpenExitStreamTask implements Runnable {
         if(answer.isTransientError()) {
             exitRequest.setStreamOpenFailure(com.subgraph.orchid.RelayCell.REASON_RESOLVEFAILED);
         } else {
-            exitRequest.setCompletedResolved(answer);
+            exitRequest.setCompletedResolved(answer.fromExit(((ExitCircuitImpl) circuit).getExitRouter()));
         }
     }
 

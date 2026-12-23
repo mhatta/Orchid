@@ -59,7 +59,13 @@ public class PendingExitStreams {
 
 	/** @param timeoutMillis how long the stream may take to open; 0 for {@link #DEFAULT_OPEN_TIMEOUT} */
 	Stream openExitStream(String hostname, int port, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		return openExitStream(hostname, port, isolationKey, null, timeoutMillis);
+	}
+
+	/* With an exit constraint (3.5.0), or null for none */
+	Stream openExitStream(String hostname, int port, String isolationKey, ExitConstraint constraint, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
 		final StreamExitRequest request =  new StreamExitRequest(lock, hostname, port, isolationKey);
+		request.setExitConstraint(constraint);
 		return openExitStreamByRequest(request, timeoutMillis);
 	}
 	
@@ -73,7 +79,13 @@ public class PendingExitStreams {
 	 *         could resolve it.
 	 */
 	ResolveAnswer resolve(String hostname, String isolationKey, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		return resolve(hostname, isolationKey, null, timeoutMillis);
+	}
+
+	/* With an exit constraint (3.5.0), or null for none */
+	ResolveAnswer resolve(String hostname, String isolationKey, ExitConstraint constraint, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
 		final StreamExitRequest request = StreamExitRequest.forResolve(lock, hostname, isolationKey);
+		request.setExitConstraint(constraint);
 		request.setDeadline(timeoutMillis > 0 ? timeoutMillis : DEFAULT_OPEN_TIMEOUT);
 		final ResolveAnswer answer;
 		synchronized(lock) {

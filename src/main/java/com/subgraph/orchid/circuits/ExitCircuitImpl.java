@@ -117,9 +117,20 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 		return (a == null) ? (b == null) : a.equals(b);
 	}
 
+	/* The exit chosen for this circuit (3.5.0) */
+	Router getExitRouter() {
+		return exitRouter;
+	}
+
 	public boolean canHandleExitTo(ExitTarget target) {
-		if(target instanceof StreamExitRequest && !isIsolationCompatible(((StreamExitRequest) target).getIsolationKey())) {
-			return false;
+		if(target instanceof StreamExitRequest) {
+			final StreamExitRequest r = (StreamExitRequest) target;
+			if(!isIsolationCompatible(r.getIsolationKey())) {
+				return false;
+			}
+			if(r.getExitConstraint() != null && !r.getExitConstraint().accepts(exitRouter)) {
+				return false;
+			}
 		}
 		synchronized(failedExitRequests) {
 			if(failedExitRequests.contains(target)) {

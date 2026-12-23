@@ -111,4 +111,57 @@ public class CircuitPathChooserTest {
 				com.subgraph.orchid.data.IPv4Address.createFromString("198.51.1.1"),
 				com.subgraph.orchid.data.IPv4Address.createFromString("198.52.1.1")));
 	}
+
+	private static Router exit(String name, String address, String country, boolean exitFlag) {
+		final Router r = createNiceMock(Router.class);
+		expect(r.getNickname()).andStubReturn(name);
+		expect(r.getAddress()).andStubReturn(com.subgraph.orchid.data.IPv4Address.createFromString(address));
+		expect(r.getCountryCode()).andStubReturn(country);
+		expect(r.isRunning()).andStubReturn(true);
+		expect(r.isValid()).andStubReturn(true);
+		expect(r.isFast()).andStubReturn(true);
+		expect(r.isExit()).andStubReturn(exitFlag);
+		expect(r.hasBandwidth()).andStubReturn(true);
+		expect(r.getEstimatedBandwidth()).andStubReturn(1000);
+		expect(r.exitPolicyAccepts(org.easymock.EasyMock.anyInt())).andStubReturn(true);
+		final com.subgraph.orchid.Descriptor d = createNiceMock(com.subgraph.orchid.RouterMicrodescriptor.class);
+		replay(d);
+		expect(r.getCurrentDescriptor()).andStubReturn(d);
+		expect(r.getFamilyMembers()).andStubReturn(Collections.<String>emptySet());
+		expect(r.getFamilyIds()).andStubReturn(Collections.<String>emptySet());
+		replay(r);
+		return r;
+	}
+
+	private static com.subgraph.orchid.circuits.path.CircuitPathChooser chooser(java.util.List<Router> routers) {
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getAllRouters()).andStubReturn(routers);
+		replay(directory);
+		return CircuitPathChooser.create(new com.subgraph.orchid.config.TorConfigImpl(), directory);
+	}
+
+	private static com.subgraph.orchid.data.exitpolicy.ExitTarget target(final int port) {
+		return new com.subgraph.orchid.data.exitpolicy.ExitTarget() {
+			public boolean isAddressTarget() { return false; }
+			public com.subgraph.orchid.data.IPv4Address getAddress() { return null; }
+			public String getHostname() { return "example.com"; }
+			public int getPort() { return port; }
+		};
+	}
+
+	/* 3.5.0: StreamOptions#exitCountries() */
+	@Test
+	public void testAConstrainedExitIsOneTheConstraintAccepts() {
+		final Router de = exit("de", "20.1.0.1", "DE", true), us = exit("us", "20.2.0.1", "US", true),
+				deNoFlag = exit("deNoFlag", "20.3.0.1", "DE", false);
+		final CircuitPathChooser chooser = chooser(java.util.Arrays.asList(de, us, deNoFlag));
+		final java.util.List<com.subgraph.orchid.data.exitpolicy.ExitTarget> targets = Collections.singletonList(target(443));
+		for(int i = 0; i < 30; i++) {
+			org.junit.Assert.assertSame(de, chooser.chooseExitNodeForConstraint(targets, r -> "DE".equals(r.getCountryCode()), false));
+		}
+		// Pinned: the Exit flag is not needed, as with Tor's ExitNodes
+		org.junit.Assert.assertSame(deNoFlag, chooser.chooseExitNodeForConstraint(targets, r -> r == deNoFlag, true));
+		// None fits: null, never another exit
+		org.junit.Assert.assertNull(chooser.chooseExitNodeForConstraint(targets, r -> "JP".equals(r.getCountryCode()), false));
+	}
 }
