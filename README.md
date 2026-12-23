@@ -683,6 +683,10 @@ needs its directory authorities
 (`ApplicationProperties.setTrustedDirectoryAuthorities()`) and, for its
 onion services, `TorConfig#setTestingTorNetwork(true)`.
 
+[tools/live](tools/live/README.md) has the checks on the Tor network itself
+that a release goes through; `tools/live/run.sh` runs them without anyone
+attending.
+
 ## Directory information
 
 Like Tor, Orchid downloads the consensus and the relay descriptors from
