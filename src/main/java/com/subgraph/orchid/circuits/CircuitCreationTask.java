@@ -46,6 +46,9 @@ public class CircuitCreationTask implements Runnable {
 
     private final AtomicLong lastNewCircuit;
 
+    /* Conflux sets built in advance (3.5.0) */
+    private final ConfluxPool confluxPool;
+
     CircuitCreationTask(TorConfig config, Directory directory, ConnectionCache connectionCache, CircuitPathChooser pathChooser, CircuitManagerImpl circuitManager, TorInitializationTracker initializationTracker) {
         this.config = config;
         this.directory = directory;
@@ -58,6 +61,19 @@ public class CircuitCreationTask implements Runnable {
         this.internalBuildHandler = createInternalCircuitBuildHandler();
         this.predictor = new CircuitPredictor();
         this.lastNewCircuit = new AtomicLong();
+        this.confluxPool = new ConfluxPool(config, directory, circuitManager, pathChooser, new ConfluxPool.Launcher() {
+            public void build(ExitCircuitImpl circuit, CircuitBuildHandler handler) {
+                final CircuitCreationRequest request = new CircuitCreationRequest(CircuitCreationTask.this.pathChooser, circuit, handler, false);
+                launch(new CircuitBuildTask(request, CircuitCreationTask.this.connectionCache));
+            }
+            public void linked(ExitCircuitImpl streamCircuit) {
+                circuitOpenedHandler(streamCircuit);
+            }
+        });
+    }
+
+    ConfluxPool getConfluxPool() {
+        return confluxPool;
     }
 
     /*
@@ -95,9 +111,21 @@ public class CircuitCreationTask implements Runnable {
         }
         expireOldCircuits();
         expireUnusedCircuits();
+        maintainConfluxSets();
         assignPendingStreamsToActiveCircuits();
         checkExpiredPendingCircuits();
         checkCircuitsForCreation();		
+    }
+
+    private void maintainConfluxSets() {
+        if(connectionCache.isClosed()) {
+            return;
+        }
+        try {
+            confluxPool.maintain(predictor.getPredictedPortTargets());
+        } catch (RuntimeException e) {
+            logger.warn("Error building conflux sets: "+ e, e);
+        }
     }
 
     void predictPort(int port) {
@@ -149,7 +177,9 @@ public class CircuitCreationTask implements Runnable {
         final Set<Circuit> circuits = circuitManager.getCircuitsByFilter(new CircuitFilter() {
             @Override
             public boolean filter(Circuit circuit) {
-                    return !circuit.isMarkedForClose() && circuit.getSecondsDirty() > MAX_CIRCUIT_DIRTINESS;
+                    // A leg of a conflux set ends with the leg its streams are on
+                    return !circuit.isMarkedForClose() && circuit.getSecondsDirty() > MAX_CIRCUIT_DIRTINESS
+                            && !((CircuitImpl) circuit).isConfluxSecondaryLeg();
             }
         });
         for(Circuit c: circuits) {

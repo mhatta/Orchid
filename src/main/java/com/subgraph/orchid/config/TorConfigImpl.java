@@ -584,6 +584,35 @@ public class TorConfigImpl implements TorConfig {
         onionServicePowSolver = solver;
     }
 
+    private volatile AutoBoolValue confluxEnabled = AutoBoolValue.AUTO;
+    private volatile String confluxClientUX = "throughput";
+
+    @Override
+    public AutoBoolValue getConfluxEnabled() {
+        return confluxEnabled;
+    }
+
+    @Override
+    public void setConfluxEnabled(AutoBoolValue value) {
+        if(value == null) {
+            throw new IllegalArgumentException("ConfluxEnabled must be auto, 1 or 0");
+        }
+        confluxEnabled = value;
+    }
+
+    @Override
+    public String getConfluxClientUX() {
+        return confluxClientUX;
+    }
+
+    @Override
+    public void setConfluxClientUX(String value) {
+        if(com.subgraph.orchid.circuits.ConfluxCells.uxFromName(value) < 0) {
+            throw new IllegalArgumentException("ConfluxClientUX must be 'latency', 'throughput', 'latency_lowmem' or 'throughput_lowmem'");
+        }
+        confluxClientUX = value;
+    }
+
     @Override
     public AutoBoolValue getClientPreferIPv6ORPort() {
         return clientPreferIPv6ORPort;

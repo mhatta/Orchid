@@ -202,6 +202,35 @@ public class CircuitPathChooser {
 		return Arrays.asList(entryRouter, middleRouter, finalRouter);
 	}
 
+	/**
+	 * The path of a leg of a conflux set (3.5.0): to <code>exitRouter</code>,
+	 * through a middle relay not in <code>avoidMiddles</code> and an entry
+	 * not in <code>avoidGuards</code>, the relays of the set's other legs,
+	 * as Tor chooses them.  The usual rules for relays of one circuit
+	 * (families, /16 networks) hold too.
+	 */
+	public List<Router> choosePathForConfluxLeg(Router exitRouter, Set<Router> avoidGuards, Set<Router> avoidMiddles) throws InterruptedException, PathSelectionFailedException {
+		if(exitRouter == null) {
+			throw new PathSelectionFailedException("No final node given for circuit path");
+		}
+		final Set<Router> excluded = new HashSet<Router>();
+		excludeChosenRouterAndRelated(exitRouter, excluded);
+		final Set<Router> forMiddle = new HashSet<Router>(excluded);
+		forMiddle.addAll(avoidMiddles);
+		final Router middleRouter = chooseMiddleNode(forMiddle);
+		if(middleRouter == null) {
+			throw new PathSelectionFailedException("Failed to select a middle node for a conflux leg");
+		}
+		excludeChosenRouterAndRelated(middleRouter, excluded);
+		final Set<Router> forEntry = new HashSet<Router>(excluded);
+		forEntry.addAll(avoidGuards);
+		final Router entryRouter = chooseEntryNode(forEntry);
+		if(entryRouter == null) {
+			throw new PathSelectionFailedException("Failed to select an entry node for a conflux leg");
+		}
+		return Arrays.asList(entryRouter, middleRouter, exitRouter);
+	}
+
 	public Router chooseEntryNode(final Set<Router> excludedRouters) throws InterruptedException {
 		if(useEntryGuards) {
 			return entryGuards.chooseRandomGuard(excludedRouters);

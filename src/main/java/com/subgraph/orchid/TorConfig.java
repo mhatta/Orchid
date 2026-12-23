@@ -524,6 +524,45 @@ public interface TorConfig {
 	}
 
 	/**
+	 * Whether to send the streams of exit circuits over conflux sets
+	 * (proposal 329, Tor's ConfluxEnabled): two circuits to the same exit,
+	 * linked into one, over which the cells of the streams go by the leg
+	 * that is faster at the time.  AUTO (the default) follows the
+	 * consensus parameter cfx_enabled, on unless the consensus says
+	 * otherwise, as in Tor.  Conflux needs congestion control
+	 * ({@link #getCongestionControl()}) and exits that support it; streams
+	 * use ordinary circuits when there is no set.  Onion services do not
+	 * use conflux.  The default implementation returns AUTO.
+	 *
+	 * @since 3.5.0
+	 */
+	default AutoBoolValue getConfluxEnabled() {
+		return AutoBoolValue.AUTO;
+	}
+
+	/** See {@link #getConfluxEnabled()}.  The default implementation throws UnsupportedOperationException. */
+	default void setConfluxEnabled(AutoBoolValue value) {
+		throw new UnsupportedOperationException("setConfluxEnabled");
+	}
+
+	/**
+	 * What the exit is asked to favour when it sends over a conflux set
+	 * (Tor's ConfluxClientUX): "throughput" (the default), "latency",
+	 * "throughput_lowmem" or "latency_lowmem".  The default implementation
+	 * returns "throughput".
+	 *
+	 * @since 3.5.0
+	 */
+	default String getConfluxClientUX() {
+		return "throughput";
+	}
+
+	/** See {@link #getConfluxClientUX()}.  The default implementation throws UnsupportedOperationException. */
+	default void setConfluxClientUX(String value) {
+		throw new UnsupportedOperationException("setConfluxClientUX");
+	}
+
+	/**
 	 * Whether the client is on a Tor test network (Tor's TestingTorNetwork,
 	 * as chutney sets it), with directory authorities of its own (see
 	 * {@link ApplicationProperties#setTrustedDirectoryAuthorities(String[])}).

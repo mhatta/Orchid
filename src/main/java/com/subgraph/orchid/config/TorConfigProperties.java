@@ -206,6 +206,10 @@ public final class TorConfigProperties {
                 c -> bool(c.getCircuitPadding())),
         option("CongestionControl", "Use congestion control (proposal 324) with exits that support it.",
                 c -> bool(c.getCongestionControl())),
+        option("ConfluxEnabled", "Send exit streams over conflux sets of two circuits (auto: as the consensus says).",
+                c -> autoBool(c.getConfluxEnabled())),
+        option("ConfluxClientUX", "What exits favour on conflux sets: throughput, latency, throughput_lowmem or latency_lowmem.",
+                c -> c.getConfluxClientUX()),
         option("CounterGaloisOnion", "Use Counter Galois Onion relay encryption with relays that support it.",
                 c -> bool(c.getCounterGaloisOnion())),
         option("RequireClientProtocols", "Refuse to run when the consensus requires protocols Orchid lacks.",
@@ -554,6 +558,12 @@ public final class TorConfigProperties {
             return true;
         case "onionservicepowmaxeffort":
             c.setOnionServicePowMaxEffort(integer(v));
+            return true;
+        case "confluxenabled":
+            c.setConfluxEnabled(autoBool(v));
+            return true;
+        case "confluxclientux":
+            c.setConfluxClientUX(v);
             return true;
         case "geoipfile":
             c.setGeoipFile(v.isEmpty() ? null : new java.io.File(v));

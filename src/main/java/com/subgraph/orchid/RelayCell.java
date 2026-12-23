@@ -30,6 +30,12 @@ public interface RelayCell extends Cell {
 	final static int RELAY_BEGIN_DIR = 13;
 	final static int RELAY_EXTEND2 = 14;
 	final static int RELAY_EXTENDED2 = 15;
+
+    /* Conflux (proposal 329), since 3.5.0 */
+    final static int RELAY_COMMAND_CONFLUX_LINK = 19;
+    final static int RELAY_COMMAND_CONFLUX_LINKED = 20;
+    final static int RELAY_COMMAND_CONFLUX_LINKED_ACK = 21;
+    final static int RELAY_COMMAND_CONFLUX_SWITCH = 22;
 	
     final static int RELAY_COMMAND_ESTABLISH_INTRO = 32;
     final static int RELAY_COMMAND_ESTABLISH_RENDEZVOUS = 33;

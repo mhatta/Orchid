@@ -90,8 +90,35 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         return half + new TorRandom().nextLong(half);
     }
 
+    /*
+     * The conflux set this circuit is a leg of, or null (3.5.0).  Set once,
+     * before the circuit is built.
+     */
+    private volatile ConfluxSet conflux;
+
+    ConfluxSet getConflux() {
+        return conflux;
+    }
+
+    void setConflux(ConfluxSet set) {
+        conflux = set;
+    }
+
+    /*
+     * A leg of a conflux set other than the one the streams are on, or of a
+     * set not yet linked: it lives and ends with its set, whatever its own
+     * age or use.
+     */
+    boolean isConfluxSecondaryLeg() {
+        final ConfluxSet c = conflux;
+        return c != null && c.isSecondary(this);
+    }
+
     /** Whether the circuit is open, has never carried a stream and has been so for longer than its unused lifetime. */
     boolean isUnusedTooLong() {
+        if(isConfluxSecondaryLeg()) {
+            return false;
+        }
         return isConnected() && isClean() && !isMarkedForClose()
                 && getActiveStreams().isEmpty()
                 && status.getMillisecondsElapsedSinceCreated() > unusedLifetime;
@@ -194,6 +221,14 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
      * when the build completes.
      */
     void retire() {
+        final ConfluxSet c = conflux;
+        if(c != null && c.isSecondary(this)) {
+            // The set ends with the leg of its streams; one not yet linked will never carry any
+            if(!c.isLinked()) {
+                c.close("retired");
+            }
+            return;
+        }
         synchronized(retireLock) {
             if(!status.isConnected()) {
                 retireWhenBuilt = true;
@@ -235,6 +270,14 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     void notifyCircuitBuildFailed() {
         status.setStateFailed();
         circuitManager.removeActiveCircuit(this);
+        confluxLegClosed();
+    }
+
+    private void confluxLegClosed() {
+        final ConfluxSet c = conflux;
+        if(c != null) {
+            c.legClosed(this);
+        }
     }
 
     void notifyCircuitBuildCompleted() {
@@ -368,6 +411,7 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     void setStateDestroyed() {
         status.setStateDestroyed();
         circuitManager.removeActiveCircuit(this);
+        confluxLegClosed();
     }
 
     public void destroyCircuit() {
@@ -446,8 +490,19 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
                 }
             });
         }
+        final List<List<RelayInfo>> legs = new ArrayList<List<RelayInfo>>();
+        final ConfluxSet c = conflux;
+        if(c != null && c.acceptsStreamsOn(this)) {
+            for(List<Router> leg: c.getOtherLegPaths(this)) {
+                final List<RelayInfo> p = new ArrayList<RelayInfo>();
+                for(Router r: leg) {
+                    p.add(relayInfo(r));
+                }
+                legs.add(p);
+            }
+        }
         return new CircuitInfo(purpose, getInfoState(), path, streams == null ? 0 : streams.size(),
-                isIsolatedForInfo(), getSecondsDirty(), streamInfo);
+                isIsolatedForInfo(), getSecondsDirty(), streamInfo, legs);
     }
 
     static RelayInfo relayInfo(Router r) {

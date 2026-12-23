@@ -109,6 +109,7 @@ public final class ChutneyCheck {
 			}
 			check("RELAY_RESOLVE answered", answered);
 			checkStreamOptions(client, echo.port(), readExitFingerprints(new File(args[0])));
+			checkConflux(client, echo.port());
 			if(onion != null) {
 				check("onion service", echoThroughOnionService(client, onion));
 				checkProofOfWork(onion);
@@ -264,6 +265,70 @@ public final class ChutneyCheck {
 		} catch(com.subgraph.orchid.OpenFailedException e) {
 			log("localhost through a pinned exit: "+ e.getMessage() +" (no resolver at the exit)");
 		}
+	}
+
+	/*
+	 * Conflux (3.5.0): a set is built in advance once exit streams have
+	 * been used; a new stream takes its circuit, and a megabyte goes there
+	 * and back over both legs.
+	 */
+	private static void checkConflux(TorClient client, int echoPort) throws Exception {
+		CircuitInfo linked = null;
+		for(int i = 0; i < 120 && linked == null; i++) {
+			for(CircuitInfo c: client.getCircuits()) {
+				if(c.isConflux() && c.getState() == CircuitInfo.State.OPEN && c.getStreamCount() == 0) {
+					linked = c;
+				}
+			}
+			if(linked == null) {
+				Thread.sleep(500);
+			}
+		}
+		check("a conflux set is linked", linked != null);
+		if(linked == null) {
+			return;
+		}
+		log("conflux set: "+ linked);
+		final Socket s = client.getSocketFactory().createSocket("127.0.0.1", echoPort);
+		final CircuitInfo ci = client.getCircuitInfo(s);
+		log("stream circuit: "+ ci);
+		check("a stream takes the conflux set", ci != null && ci.isConflux());
+		check("a megabyte over conflux", bulkEcho(s, 1 << 20));
+	}
+
+	private static boolean bulkEcho(final Socket s, final int n) throws Exception {
+		final byte[] data = new byte[n];
+		new java.util.Random(1).nextBytes(data);
+		s.setSoTimeout(STREAM_TIMEOUT_MS);
+		final Thread writer = new Thread(new Runnable() {
+			public void run() {
+				try {
+					final java.io.OutputStream out = s.getOutputStream();
+					for(int off = 0; off < n; off += 16384) {
+						out.write(data, off, Math.min(16384, n - off));
+					}
+					out.flush();
+				} catch(IOException e) {
+					log("bulk write: "+ e);
+				}
+			}
+		});
+		writer.setDaemon(true);
+		final long t0 = System.currentTimeMillis();
+		writer.start();
+		final byte[] got = new byte[n];
+		final java.io.InputStream in = s.getInputStream();
+		int off = 0;
+		while(off < n) {
+			final int r = in.read(got, off, n - off);
+			if(r < 0) {
+				break;
+			}
+			off += r;
+		}
+		log("  "+ off +" bytes back in "+ (System.currentTimeMillis() - t0) +" ms");
+		s.close();
+		return off == n && Arrays.equals(data, got);
 	}
 
 	private static boolean failsQuickly(TorClient client, StreamOptions o, int port) throws Exception {

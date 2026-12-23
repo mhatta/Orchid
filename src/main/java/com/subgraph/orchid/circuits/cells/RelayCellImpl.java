@@ -104,6 +104,26 @@ public class RelayCellImpl extends CellImpl implements RelayCell {
 		return circuitNode;
 	}
 
+	/**
+	 * The same message (command, stream and data) as a new cell to send to
+	 * <code>node</code> on the circuit <code>circuitId</code>: the leg of
+	 * a conflux set that the message goes over (3.5.0).  Only for an
+	 * outgoing cell that has not been sent.
+	 */
+	public RelayCell copyFor(CircuitNode node, int circuitId) {
+		if(!isOutgoing) {
+			throw new TorException("Cannot copy a received cell");
+		}
+		final int length = cellBytesConsumed() - HEADER_SIZE;
+		final RelayCellImpl copy = new RelayCellImpl(node, circuitId, streamId, relayCommand);
+		if(length > copy.cellBytesRemaining()) {
+			throw new TorException("Relay message too long for "+ node);
+		}
+		final byte[] data = getCellBytes();
+		copy.putByteArray(data, HEADER_SIZE, length);
+		return copy;
+	}
+
 	public String toString() {
 		if(isOutgoing)
 			return "["+ commandToDescription(relayCommand) +" stream="+ streamId +" payload_len="+ (cellBytesConsumed() - HEADER_SIZE) +" dest="+ circuitNode +"]";
@@ -188,6 +208,14 @@ public class RelayCellImpl extends CellImpl implements RelayCell {
 			return "RELAY_EXTEND2";
 		case RELAY_EXTENDED2:
 			return "RELAY_EXTENDED2";
+		case RELAY_COMMAND_CONFLUX_LINK:
+			return "RELAY_CONFLUX_LINK";
+		case RELAY_COMMAND_CONFLUX_LINKED:
+			return "RELAY_CONFLUX_LINKED";
+		case RELAY_COMMAND_CONFLUX_LINKED_ACK:
+			return "RELAY_CONFLUX_LINKED_ACK";
+		case RELAY_COMMAND_CONFLUX_SWITCH:
+			return "RELAY_CONFLUX_SWITCH";
 		case RELAY_COMMAND_PADDING_NEGOTIATE:
 			return "RELAY_PADDING_NEGOTIATE";
 		case RELAY_COMMAND_PADDING_NEGOTIATED:

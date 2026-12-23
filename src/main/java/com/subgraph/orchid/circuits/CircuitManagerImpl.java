@@ -362,10 +362,11 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		}
 	}
 
+	/* Not counting the legs of conflux sets, which are built apart (3.5.0) */
 	Set<Circuit> getPendingCircuits() {
 		return getCircuitsByFilter(new CircuitFilter() {
 			public boolean filter(Circuit circuit) {
-				return circuit.isPending();
+				return circuit.isPending() && ((CircuitImpl) circuit).getConflux() == null;
 			}
 		});
 	}
@@ -418,7 +419,24 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 			ac.set(i, ac.get(swapIdx));
 			ac.set(swapIdx, tmp);
 		}
-		return ac;
+		// As Tor (circuit_get_best), streams take the circuit of a linked conflux set first (3.5.0)
+		final ArrayList<ExitCircuit> ordered = new ArrayList<ExitCircuit>(sz);
+		for(ExitCircuit c: ac) {
+			if(isConfluxStreamCircuit(c)) {
+				ordered.add(c);
+			}
+		}
+		for(ExitCircuit c: ac) {
+			if(!isConfluxStreamCircuit(c)) {
+				ordered.add(c);
+			}
+		}
+		return ordered;
+	}
+
+	private static boolean isConfluxStreamCircuit(ExitCircuit c) {
+		final ConfluxSet set = ((CircuitImpl) c).getConflux();
+		return set != null && set.acceptsStreamsOn((CircuitImpl) c);
 	}
 
 	@Override

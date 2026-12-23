@@ -107,6 +107,13 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 		}
 	}
 
+	/* Whether a stream request has claimed the circuit, whatever its key */
+	boolean isIsolationClaimed() {
+		synchronized(isolationLock) {
+			return isolationClaimed;
+		}
+	}
+
 	boolean isIsolationCompatible(String key) {
 		synchronized(isolationLock) {
 			return !isolationClaimed || sameKey(isolationKey, key);
@@ -123,6 +130,11 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 	}
 
 	public boolean canHandleExitTo(ExitTarget target) {
+		final ConfluxSet conflux = getConflux();
+		if(conflux != null && !conflux.acceptsStreamsOn(this)) {
+			// A leg of a conflux set: streams only on the leg they live on, once linked
+			return false;
+		}
 		if(target instanceof StreamExitRequest) {
 			final StreamExitRequest r = (StreamExitRequest) target;
 			if(!isIsolationCompatible(r.getIsolationKey())) {
@@ -158,7 +170,21 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 	
 	@Override
 	protected List<Router> choosePathForCircuit(CircuitPathChooser pathChooser) throws InterruptedException, PathSelectionFailedException {
+		final ConfluxSet conflux = getConflux();
+		if(conflux != null) {
+			return conflux.choosePath(pathChooser, this);
+		}
 		return pathChooser.choosePathWithExit(exitRouter);
+	}
+
+	/* A leg of a conflux set links once it is open (3.5.0) */
+	@Override
+	void notifyCircuitBuildCompleted() {
+		super.notifyCircuitBuildCompleted();
+		final ConfluxSet conflux = getConflux();
+		if(conflux != null) {
+			conflux.legBuilt(this);
+		}
 	}
 	
 	@Override

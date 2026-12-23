@@ -55,6 +55,7 @@ public final class CircuitInfo {
 	private final boolean isolated;
 	private final int secondsDirty;
 	private final List<StreamInfo> streams;
+	private final List<List<RelayInfo>> confluxLegs;
 
 	/** For Orchid's own use; applications get these from {@link TorClient}. */
 	public CircuitInfo(Purpose purpose, State state, List<RelayInfo> path, int streamCount, boolean isolated, int secondsDirty) {
@@ -64,6 +65,17 @@ public final class CircuitInfo {
 	/** For Orchid's own use.  @since 3.2.0 */
 	public CircuitInfo(Purpose purpose, State state, List<RelayInfo> path, int streamCount, boolean isolated, int secondsDirty,
 			List<StreamInfo> streams) {
+		this(purpose, state, path, streamCount, isolated, secondsDirty, streams, Collections.<List<RelayInfo>>emptyList());
+	}
+
+	/** For Orchid's own use.  @since 3.5.0 */
+	public CircuitInfo(Purpose purpose, State state, List<RelayInfo> path, int streamCount, boolean isolated, int secondsDirty,
+			List<StreamInfo> streams, List<List<RelayInfo>> confluxLegs) {
+		final List<List<RelayInfo>> legs = new ArrayList<List<RelayInfo>>();
+		for(List<RelayInfo> leg: confluxLegs) {
+			legs.add(Collections.unmodifiableList(new ArrayList<RelayInfo>(leg)));
+		}
+		this.confluxLegs = Collections.unmodifiableList(legs);
 		this.streams = Collections.unmodifiableList(new ArrayList<StreamInfo>(streams));
 		this.purpose = purpose;
 		this.state = state;
@@ -114,9 +126,27 @@ public final class CircuitInfo {
 		return streams;
 	}
 
+	/**
+	 * When the circuit is the one of a conflux set that the streams are on,
+	 * the paths of the set's other circuits (the legs), each the entry
+	 * guard first; their exit is the same.  The cells of the streams go
+	 * over every leg.  Empty for a circuit not in a set.
+	 *
+	 * @since 3.5.0
+	 */
+	public List<List<RelayInfo>> getConfluxLegs() {
+		return confluxLegs;
+	}
+
+	/** Whether the circuit is the one of a conflux set that its streams are on.  @since 3.5.0 */
+	public boolean isConflux() {
+		return !confluxLegs.isEmpty();
+	}
+
 	/** Without the relays: see {@link RelayInfo}. */
 	@Override
 	public String toString() {
-		return purpose + " " + state + " " + path.size() + " hops, " + streamCount + " streams";
+		return purpose + " " + state + " " + path.size() + " hops, " + streamCount + " streams"
+				+ (confluxLegs.isEmpty() ? "" : ", conflux with "+ confluxLegs.size() +" more legs");
 	}
 }

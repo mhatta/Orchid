@@ -367,6 +367,10 @@ public class CircuitIO implements DashboardRenderable {
             rejectCell(relayCell, "relay cell "+ RelayCellImpl.commandToDescription(relayCell.getRelayCommand())
                     +" in the wrong direction (towards the client)");
             break;
+        case RelayCell.RELAY_COMMAND_CONFLUX_LINKED:
+        case RelayCell.RELAY_COMMAND_CONFLUX_SWITCH:
+            processConfluxControlCell(relayCell);
+            break;
         case RelayCell.RELAY_DROP:
             /*
              * Long-range padding.  Only the relay side of a padding machine
@@ -385,14 +389,47 @@ public class CircuitIO implements DashboardRenderable {
             break;
         default:
             /*
-             * Every other command, known or not, needs something Orchid does
-             * not do (an onion service, conflux, flow control) or is
+             * Every other command, known or not, is not for a client
+             * (CONFLUX_LINK and CONFLUX_LINKED_ACK go from the client to
+             * the exit), needs something Orchid does not do or is
              * unassigned.  Dropping it silently would give the relay a
              * channel to the other end of the circuit that leaves no trace.
              */
             rejectCell(relayCell, "unexpected relay command "+ RelayCellImpl.commandToDescription(relayCell.getRelayCommand())
                     +" ("+ relayCell.getRelayCommand() +")");
             break;
+        }
+    }
+
+    /*
+     * CONFLUX_LINKED answers our CONFLUX_LINK, CONFLUX_SWITCH says where the
+     * next cell of the set comes (3.5.0).  From the exit of a leg of a set
+     * only, as Tor checks (conflux_validate_source_hop).  The exit never
+     * sends LINK or LINKED_ACK to a client: those are refused as unexpected.
+     */
+    private void processConfluxControlCell(RelayCell relayCell) {
+        final String name = RelayCellImpl.commandToDescription(relayCell.getRelayCommand());
+        final ConfluxSet conflux = circuit.getConflux();
+        if(conflux == null) {
+            rejectCell(relayCell, name +" on a circuit without conflux");
+            return;
+        }
+        if(!isFromFinalNode(relayCell)) {
+            rejectCell(relayCell, name +" from a hop that is not the exit");
+            return;
+        }
+        if(relayCell.getStreamId() != 0) {
+            rejectCell(relayCell, name +" with a stream");
+            return;
+        }
+        final boolean ok;
+        if(relayCell.getRelayCommand() == RelayCell.RELAY_COMMAND_CONFLUX_LINKED) {
+            ok = !conflux.isLinked() && conflux.processLinked(circuit, relayCell);
+        } else {
+            ok = conflux.isLinked() && conflux.processSwitch(circuit, relayCell);
+        }
+        if(!ok) {
+            rejectCell(relayCell, "unexpected or malformed "+ name);
         }
     }
 
@@ -426,6 +463,11 @@ public class CircuitIO implements DashboardRenderable {
      * as a protocol violation and closes the circuit; so does Orchid.
      */
     private void processRelayDataCell(RelayCell cell) {
+        final ConfluxSet conflux = circuit.getConflux();
+        if(conflux != null && conflux.isLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
+            processConfluxStreamCell(conflux, cell);
+            return;
+        }
         final StreamImpl stream = getStream(cell.getStreamId());
         // A stream that is no longer tracked was opened to the last hop as well.
         final CircuitNode expectedSource = (stream != null) ? stream.getTargetNode() : finalNodeOrNull();
@@ -441,6 +483,36 @@ public class CircuitIO implements DashboardRenderable {
             }
         }
 
+        deliverToStream(stream, cell);
+    }
+
+    /*
+     * A cell of a stream on a leg of a conflux set (3.5.0): from the exit of
+     * this leg only, counted for this leg's SENDMEs, then put in sequence by
+     * the set, which delivers it to the streams' leg.
+     */
+    private void processConfluxStreamCell(ConfluxSet conflux, RelayCell cell) {
+        if(!isFromFinalNode(cell)) {
+            rejectCell(cell, "stream cell "+ RelayCellImpl.commandToDescription(cell.getRelayCommand()) +" from a hop that is not the exit");
+            return;
+        }
+        if(cell.getRelayCommand() == RelayCell.RELAY_DATA) {
+            final byte[] sendmeTag = dataCellReceived(cell.getCircuitNode());
+            if(sendmeTag != null) {
+                sendRelayCellDirect(createSendme(cell.getCircuitNode(), sendmeTag), cell.getCircuitNode());
+            }
+        }
+        if(!conflux.receive(circuit, cell)) {
+            rejectCell(cell, "conflux cell out of sequence");
+        }
+    }
+
+    /* A cell of the set, in sequence, for a stream of this circuit (ConfluxSet) */
+    void deliverOrderedStreamCell(RelayCell cell) {
+        deliverToStream(getStream(cell.getStreamId()), cell);
+    }
+
+    private void deliverToStream(StreamImpl stream, RelayCell cell) {
         // It's not unusual for the stream to not be found.  For example, if a RELAY_CONNECTED arrives after
         // the client has stopped waiting for it, the stream will never be tracked and eventually the edge node
         // will send a RELAY_END for this stream.
@@ -477,6 +549,11 @@ public class CircuitIO implements DashboardRenderable {
         if(largest != null) {
             largest.closeCircuitForMemory(total);
         }
+    }
+
+    /* For the other legs of a conflux set of which this circuit has the streams */
+    boolean hasSendingStreamsForConflux() {
+        return hasSendingStreams();
     }
 
     /* Whether a stream of the circuit may still send data (for congestion control) */
@@ -547,6 +624,17 @@ public class CircuitIO implements DashboardRenderable {
      * it must keep reading to receive the SENDMEs that open the window.
      */
     void sendRelayCellTo(RelayCell cell, CircuitNode targetNode) {
+        final ConfluxSet conflux = circuit.getConflux();
+        if(conflux != null && conflux.isLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
+            // A cell of a stream on a conflux set goes by the leg the set chooses (3.5.0)
+            conflux.send(cell);
+            return;
+        }
+        sendRelayCellDirect(cell, targetNode);
+    }
+
+    /* Send on this circuit, whatever conflux set it belongs to */
+    void sendRelayCellDirect(RelayCell cell, CircuitNode targetNode) {
         final boolean isData = cell.getRelayCommand() == RelayCell.RELAY_DATA;
         while(true) {
             if(isData) {
@@ -716,8 +804,14 @@ public class CircuitIO implements DashboardRenderable {
             rejectSendme(cell, "SENDME without a tag from a hop with CGO");
             return;
         }
-        if(!cell.getCircuitNode().processSendme(tag, hasSendingStreams())) {
+        final ConfluxSet conflux = circuit.getConflux();
+        final boolean sending = (conflux != null && conflux.isLinked()) ? conflux.hasSendingStreams() : hasSendingStreams();
+        if(!cell.getCircuitNode().processSendme(tag, sending)) {
             rejectSendme(cell, "SENDME does not match a DATA cell we sent");
+            return;
+        }
+        if(conflux != null) {
+            conflux.wakeSenders();
         }
     }
 

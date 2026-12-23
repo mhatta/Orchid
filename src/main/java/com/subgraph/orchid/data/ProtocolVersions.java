@@ -21,6 +21,8 @@ public final class ProtocolVersions {
 	public final static String RELAY = "Relay";
 	public final static String FLOW_CTRL = "FlowCtrl";
 	public final static String PADDING = "Padding";
+	/** @since 3.5.0 */
+	public final static String CONFLUX = "Conflux";
 
 	/** Relay=4: the ntor-v3 handshake (proposal 332). */
 	public final static int RELAY_NTOR_V3 = 4;
@@ -32,6 +34,8 @@ public final class ProtocolVersions {
 	public final static int RELAY_NUMBER = 2;
 	/** FlowCtrl=2: congestion control (proposal 324). */
 	public final static int FLOW_CTRL_CC = 2;
+	/** Conflux=1: linked circuits (proposal 329). @since 3.5.0 */
+	public final static int CONFLUX_BASE = 1;
 	/** Padding=2: the circuit padding machines for onion service circuits (proposal 302). */
 	public final static int PADDING_HS_SETUP = 2;
 
@@ -121,13 +125,14 @@ public final class ProtocolVersions {
 	 * versioning").  Since 3.1.0: DirCache=2 (consensus diffs), Desc=3
 	 * and Microdesc=3 (descriptors without TAP keys), Desc=4 (Happy
 	 * Families: paths are built with the family-ids of microdescriptors),
-	 * Relay=5 (the subprotocol request) and Relay=6 (CGO).  Not Relay=1
-	 * (TAP), HSIntro=5 (a service's DoS parameters) or conflux.
+	 * Relay=5 (the subprotocol request) and Relay=6 (CGO); since 3.5.0
+	 * Conflux=1.  Not Relay=1 (TAP) or HSIntro=5 (a service's DoS
+	 * parameters).
 	 *
 	 * @since 2.11.0
 	 */
 	public final static ProtocolVersions ORCHID_CLIENT = parse(
-			"Cons=1-2 Desc=1-4 DirCache=1-2 FlowCtrl=1-2 HSDir=2 HSIntro=4 HSRend=1-2 Link=4-5 Microdesc=1-3 Padding=2 Relay=2-6");
+			"Conflux=1 Cons=1-2 Desc=1-4 DirCache=1-2 FlowCtrl=1-2 HSDir=2 HSIntro=4 HSRend=1-2 Link=4-5 Microdesc=1-3 Padding=2 Relay=2-6");
 
 	/**
 	 * The versions listed here that <code>supported</code> lacks, or an

@@ -296,6 +296,29 @@ public class CircuitNodeImpl implements CircuitNode {
 		return backwardSendmeTag();
 	}
 
+	/* For conflux: whether a DATA cell may be sent to this hop now */
+	boolean hasSendWindow() {
+		synchronized(windowLock) {
+			return availableSendWindow() > 0;
+		}
+	}
+
+	/* For conflux: the smoothed RTT of congestion control, 0 if none yet */
+	long ewmaRttUsec() {
+		synchronized(windowLock) {
+			final CongestionControl cc = congestionControl;
+			return (cc == null) ? 0 : cc.ewmaRttUsec;
+		}
+	}
+
+	/* For conflux: the DATA cells sent and not yet acknowledged */
+	long inflightCells() {
+		synchronized(windowLock) {
+			final CongestionControl cc = congestionControl;
+			return (cc == null) ? 0 : cc.inflight;
+		}
+	}
+
 	/* The cells that may be sent now */
 	private long availableSendWindow() {
 		final CongestionControl cc = congestionControl;

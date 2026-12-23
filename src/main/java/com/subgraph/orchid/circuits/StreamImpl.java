@@ -681,7 +681,11 @@ public class StreamImpl implements Stream, DashboardRenderable {
                     packageWindow--;
             }
         }
-        targetNode.waitForSendWindow();
+        final ConfluxSet conflux = circuit.getConflux();
+        if(conflux == null || !conflux.isLinked()) {
+            // On a conflux set the window of whatever leg the set chooses (ConfluxSet#send)
+            targetNode.waitForSendWindow();
+        }
     }
 
     public String toString() {
