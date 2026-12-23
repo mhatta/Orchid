@@ -448,8 +448,12 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
             throw(TimeoutException) e;
         } else if(e instanceof StreamConnectFailedException) {
             throw(StreamConnectFailedException) e;
+        } else if(e instanceof TorException) {
+            // The circuit, or the conflux set it is in, failed under the stream (3.5.0)
+            logger.debug("Opening a stream failed on "+ this +": "+ e);
+            throw StreamConnectFailedException.circuitClosed();
         } else {
-            throw new IllegalStateException();
+            throw new IllegalStateException("Unexpected exception while opening a stream: "+ e, e);
         }
     }
 

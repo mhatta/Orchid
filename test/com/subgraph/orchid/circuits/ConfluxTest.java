@@ -478,4 +478,73 @@ public class ConfluxTest {
 		assertFalse(other.isConnected());
 		assertEquals(1, l.owner.closed.get());
 	}
+
+	/*
+	 * On the public network a leg often fails before its first hop is made
+	 * (a guard that cannot be reached) and is replaced.  The leg that
+	 * failed has no hops: choosing the leg to send on asked it for its exit
+	 * hop, and every stream on the set failed with an exception that
+	 * nothing caught, which on Android ended the application.
+	 */
+	@Test(timeout = 20000)
+	public void testASetWithAReplacedLegCarriesStreams() throws Exception {
+		final FakeRelay relayA = new FakeRelay(3);
+		final FakeRelay relayB = new FakeRelay(3);
+		final TestOwner owner = new TestOwner();
+		final ConfluxSet set = newSet(relayA, owner);
+		final CircuitManagerImpl manager = manager();
+		final ExitCircuitImpl failed = new ExitCircuitImpl(manager, relayA.router(EXIT));
+		assertTrue(set.takeLaunch());
+		set.addLeg(failed);
+		failed.notifyCircuitBuildStart();
+		failed.notifyCircuitBuildFailed();
+		assertEquals(1, owner.launches.get());
+
+		buildLeg(manager, set, relayA);
+		buildLeg(manager, set, relayB);
+		answerLink(relayA);
+		answerLink(relayB);
+		assertTrue(set.isLinked());
+		final StreamImpl stream = set.getStreamCircuit().createNewStream();
+		stream.getOutputStream().write(new byte[10]);
+		stream.getOutputStream().flush();
+		relayA.drain();
+		relayB.drain();
+		assertEquals(1, received(relayA, RelayCell.RELAY_DATA).size() + received(relayB, RelayCell.RELAY_DATA).size());
+	}
+
+	/* A TorException while a stream is opened is a failure of the circuit, to be retried on another */
+	@Test(timeout = 20000)
+	public void testAnErrorWhileOpeningIsAFailureOfTheCircuit() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final ExitCircuitImpl leg = buildLeg(manager(), newSet(relay, new TestOwner()), relay);
+		try {
+			leg.processStreamOpenException(new com.subgraph.orchid.TorException("Conflux set closed"));
+			org.junit.Assert.fail("expected StreamConnectFailedException");
+		} catch(com.subgraph.orchid.StreamConnectFailedException e) {
+			assertTrue(e.isCircuitClosed());
+			assertTrue(e.isReasonRetryable());
+		}
+		final RuntimeException bug = new IllegalArgumentException("a bug");
+		try {
+			leg.processStreamOpenException(bug);
+			org.junit.Assert.fail("expected IllegalStateException");
+		} catch(IllegalStateException e) {
+			assertEquals(bug, e.getCause());
+		}
+	}
+
+	/* Whatever goes wrong, the task ends the request instead of its thread (on Android, the application) */
+	@Test(timeout = 20000)
+	public void testAnUnexpectedExceptionCompletesTheRequest() throws Exception {
+		final com.subgraph.orchid.ExitCircuit circuit = createNiceMock(com.subgraph.orchid.ExitCircuit.class);
+		org.easymock.EasyMock.expect(circuit.openExitStream(org.easymock.EasyMock.anyString(), org.easymock.EasyMock.anyInt(),
+				org.easymock.EasyMock.anyLong())).andThrow(new IllegalStateException("a bug"));
+		circuit.markForClose();
+		replay(circuit);
+		final StreamExitRequest request = new StreamExitRequest(new Object(), "example.com", 80);
+		new OpenExitStreamTask(circuit, request).run();
+		assertTrue(request.isCompleted());
+		org.easymock.EasyMock.verify(circuit);
+	}
 }

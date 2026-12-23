@@ -40,6 +40,16 @@ public class OpenExitStreamTask implements Runnable {
                 circuit.markForClose();
                 exitRequest.setStreamOpenFailure(e.getReason());
             }
+        } catch (RuntimeException e) {
+            /*
+             * A bug.  Uncaught, it would leave the request waiting for its
+             * deadline and end the thread, and on Android the application.
+             */
+            logger.warn("Unexpected exception while opening a stream: "+ e, e);
+            circuit.markForClose();
+            if(!exitRequest.isCompleted()) {
+                exitRequest.setStreamOpenFailure(com.subgraph.orchid.RelayCell.REASON_INTERNAL);
+            }
         }
     }
 

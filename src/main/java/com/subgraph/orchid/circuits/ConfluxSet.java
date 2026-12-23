@@ -298,7 +298,10 @@ final class ConfluxSet {
 	 */
 	boolean processLinked(CircuitImpl circuit, RelayCell cell) {
 		final Leg leg = findLeg(circuit);
-		if(leg == null || !leg.isLinkSent() || leg.linked != null) {
+		if(leg == null) {
+			return true;	// closed meanwhile
+		}
+		if(!leg.isLinkSent() || leg.linked != null) {
 			return false;
 		}
 		final ConfluxCells.Link link = ConfluxCells.parseLink(cell);
@@ -385,6 +388,8 @@ final class ConfluxSet {
 				return;
 			}
 			leg.alive = false;
+			// Out of the set: a leg that failed to build may not even have an exit hop
+			legs.remove(leg);
 			if(state == State.CLOSED) {
 				return;
 			}
@@ -543,8 +548,11 @@ final class ConfluxSet {
 		if(algorithm == ConfluxCells.ALG_MINRTT) {
 			// The leg of the lowest RTT, if it can send (conflux_decide_circ_minrtt)
 			for(Leg l: legs) {
+				if(!l.alive) {
+					continue;
+				}
 				final long rtt = rttUsec(l);
-				if(l.alive && rtt > 0 && rtt < bestRtt) {
+				if(rtt > 0 && rtt < bestRtt) {
 					best = l;
 					bestRtt = rtt;
 				}
@@ -635,7 +643,7 @@ final class ConfluxSet {
 		synchronized(recvLock) {
 			final Leg leg = findLeg(circuit);
 			if(leg == null) {
-				return false;
+				return true;	// closed meanwhile
 			}
 			leg.lastSeqRecv += relative;
 		}
