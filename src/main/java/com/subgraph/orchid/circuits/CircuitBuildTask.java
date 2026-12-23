@@ -109,9 +109,13 @@ public class CircuitBuildTask implements Runnable {
     private void buildCircuit(Router firstRouter) throws TorException {
         notifyInitialization();
         final CircuitNode firstNode;
+        final long sentAt = System.nanoTime();
         try {
             firstNode = extender.createFirstHop(firstRouter);
         } catch (TorException e) {
+            if(!isFailingOfGuard(e, sentAt)) {
+                throw e;
+            }
             /*
              * The guard accepted the connection but did not create the
              * hop: it is no more usable than one that cannot be reached
@@ -119,14 +123,6 @@ public class CircuitBuildTask implements Runnable {
              * against the guard).
              */
             creationRequest.firstHopConnectionFailed(firstRouter);
-            /*
-             * As Tor (circuit_build_failed()), if it did not say so with a
-             * DESTROY: after the network was away, say, the connection may
-             * be dead for many minutes before TCP gives it up (3.5.0).
-             */
-            if(circuit.getDestroyReason() == null) {
-                connectionCache.markBadForNewCircuits(connection);
-            }
             throw e;
         }
         creationRequest.firstHopCreated(firstRouter);
@@ -146,6 +142,46 @@ public class CircuitBuildTask implements Runnable {
         }
         creationRequest.circuitBuildCompleted(circuit);
         notifyDone();
+    }
+
+    /* An answer to CREATE2 is not late before this */
+    final static long MIN_WAIT_MILLIS = 10 * 1000;
+    private long minWaitMillis = MIN_WAIT_MILLIS;
+
+    void setMinWaitForTests(long millis) {
+        minWaitMillis = millis;
+    }
+
+    /*
+     * Whether the first hop failed for something the guard did, so that it
+     * counts against it (3.5.0): not because we closed the circuit, as a
+     * conflux set does with its other legs when an exit makes it fail.
+     * Else an exit could make the client give up its guards one by one for
+     * others (as Tor, since 0.4.9.13, TROVE-2026-030, -038 and -041).
+     *
+     * No answer on a connection on which nothing at all came since is no
+     * failing of the guard's either, but a sign that the connection is
+     * dead, which after the network was away TCP may take many minutes to
+     * notice.  The next circuit makes another, and if that fails it counts.
+     * As Tor since 0.4.9.14 (bug 41412), not for a circuit that had little
+     * time left to wait, nor on a connection that works: each new one shows
+     * to whoever watches the guard.
+     */
+    private boolean isFailingOfGuard(TorException e, long sentAt) {
+        if(Thread.currentThread().isInterrupted()) {
+            return false;
+        }
+        if(circuit.isClosedOnOurSide()) {
+            // Closed with the connection: the guard, or the network, ended that
+            return connection.isClosed() && !connectionCache.isClosed();
+        }
+        if(!(e instanceof CircuitExtender.NoResponseException) || circuit.getDestroyReason() != null) {
+            return true;
+        }
+        if(System.nanoTime() - sentAt < minWaitMillis * 1000000) {
+            return false;
+        }
+        return !connectionCache.replaceIfSilent(connection, sentAt);
     }
 
     private void notifyInitialization() {

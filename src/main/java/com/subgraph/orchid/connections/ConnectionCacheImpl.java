@@ -104,7 +104,8 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 }
             }
             for(ConnectionImpl c: retiredConnections) {
-                c.idleCloseCheck();
+                // At once: padding would keep it from ever being idle
+                c.closeIfUnused();
                 if(c.isClosed()) {
                     retiredConnections.remove(c);
                 }
@@ -115,7 +116,7 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
     private final ConcurrentMap<Router, Future<ConnectionImpl>> activeConnections = new ConcurrentHashMap<Router, Future<ConnectionImpl>>();
     /* Connections still in the TCP, TLS or link handshake, so that they can be closed too. */
     private final Set<ConnectionImpl> pendingConnections = Collections.newSetFromMap(new ConcurrentHashMap<ConnectionImpl, Boolean>());
-    /* Connections taken out of activeConnections with circuits on them (markBadForNewCircuits) */
+    /* Connections taken out of activeConnections with circuits on them (replaceIfSilent) */
     private final Set<ConnectionImpl> retiredConnections = Collections.newSetFromMap(new ConcurrentHashMap<ConnectionImpl, Boolean>());
     private final ConnectionSocketFactory factory = new ConnectionSocketFactory();
     /*
@@ -160,6 +161,9 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                     // A failed connection: nothing to tell.
                 }
             }
+        }
+        for(ConnectionImpl c: retiredConnections) {
+            c.setPaddingWanted(wanted);
         }
     }
 
@@ -226,7 +230,7 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
     }
 
     @Override
-    public void markBadForNewCircuits(Connection connection) {
+    public boolean replaceIfSilent(Connection connection, long sinceNanos) {
         for(Map.Entry<Router, Future<ConnectionImpl>> entry: activeConnections.entrySet()) {
             final Future<ConnectionImpl> f = entry.getValue();
             if(!f.isDone()) {
@@ -237,21 +241,26 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 c = f.get();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return;
+                return false;
             } catch (CancellationException e) {
                 continue;
             } catch (ExecutionException e) {
                 continue;
             }
             if(c == connection) {
+                if(c.hasReceivedSince(sinceNanos)) {
+                    return false;
+                }
                 // First in the set, so that close() finds it in one or the other
                 retiredConnections.add(c);
                 if(activeConnections.remove(entry.getKey(), f)) {
                     logger.info("No answer on the connection to "+ c.getRouter() +"; the next circuit makes another");
                 }
-                return;
+                return true;
             }
         }
+        // Another circuit found it silent before, or it is closed
+        return retiredConnections.contains(connection) || connection.isClosed();
     }
 
     public Connection getConnectionTo(Router router, boolean isDirectoryConnection) throws InterruptedException, ConnectionTimeoutException, ConnectionFailedException, ConnectionHandshakeException {

@@ -214,6 +214,15 @@ public class CircuitExtender {
         return params;
     }
 
+    /* No reply arrived: see noResponseException() */
+    static final class NoResponseException extends TorException {
+        private static final long serialVersionUID = 6143387016263517741L;
+
+        NoResponseException(String message) {
+            super(message);
+        }
+    }
+
     /*
      * No reply arrived: either the circuit was destroyed (a DESTROY cell from
      * a relay, or the connection closed) or the build timed out.
@@ -221,9 +230,9 @@ public class CircuitExtender {
     private TorException noResponseException(String context) {
         final String reason = circuit.getDestroyReason();
         if(reason != null) {
-            return new TorException("Circuit "+ reason +" while "+ context);
+            return new NoResponseException("Circuit "+ reason +" while "+ context);
         }
-        return new TorException("Timeout building circuit "+ context);
+        return new NoResponseException("Timeout building circuit "+ context);
     }
 
     private void logProtocolViolation(String sourceName, Router targetRouter) {

@@ -81,36 +81,56 @@ public class CircuitBuildTaskStopTest {
 	}
 
 	/*
-	 * No answer to CREATE2 (3.5.0): the next circuit must not go on the same
-	 * connection, unless the relay did answer, with a DESTROY.
+	 * No answer at the first hop (3.5.0).  Whether the guard is blamed for
+	 * it: not if the connection was dead, nor if we closed the circuit.
 	 */
-	private void firstHopFails(String destroyReason, int marks) throws Exception {
+	private void firstHopFails(String destroyReason, boolean onOurSide, boolean silent, long minWait, boolean blamed) throws Exception {
 		final CircuitImpl circuit = createNiceMock(CircuitImpl.class);
 		expect(circuit.getDestroyReason()).andStubReturn(destroyReason);
+		expect(circuit.isClosedOnOurSide()).andStubReturn(onOurSide);
 		final Router router = createNiceMock(Router.class);
 		final CircuitCreationRequest request = createNiceMock(CircuitCreationRequest.class);
 		expect(request.getCircuit()).andStubReturn(circuit);
 		expect(request.getPathElement(0)).andStubReturn(router);
 		expect(request.getPath()).andStubReturn(new ArrayList<Router>());
+		request.firstHopConnectionFailed(router);
+		if(blamed) {
+			expectLastCall().once();
+		} else {
+			expectLastCall().andThrow(new AssertionError("the guard is blamed")).anyTimes();
+		}
 		final com.subgraph.orchid.Connection connection = createNiceMock(com.subgraph.orchid.Connection.class);
 		final ConnectionCache cache = createNiceMock(ConnectionCache.class);
 		expect(cache.getConnectionTo(anyObject(Router.class), anyBoolean())).andStubReturn(connection);
-		if(marks > 0) {
-			cache.markBadForNewCircuits(connection);
-			expectLastCall().times(marks);
-		} else {
-			cache.markBadForNewCircuits(anyObject(com.subgraph.orchid.Connection.class));
-			expectLastCall().andThrow(new AssertionError("marked")).anyTimes();
-		}
+		expect(cache.replaceIfSilent(org.easymock.EasyMock.eq(connection), org.easymock.EasyMock.anyLong())).andStubReturn(silent);
 		// The nice mock of the circuit gives no answer to the first hop
 		replay(circuit, router, request, connection, cache);
-		new CircuitBuildTask(request, cache).run();
-		verify(cache);
+		final CircuitBuildTask task = new CircuitBuildTask(request, cache);
+		task.setMinWaitForTests(minWait);
+		task.run();
+		verify(request);
+		assertEquals(new ArrayList<String>(), warnings);
 	}
 
 	@Test
-	public void testNoAnswerAtTheFirstHopMarksTheConnection() throws Exception {
-		firstHopFails(null, 1);
-		firstHopFails("destroyed by the relay", 0);
+	public void testAGuardThatDoesNotAnswerIsBlamed() throws Exception {
+		firstHopFails(null, false, false, 0, true);
+		firstHopFails("destroyed by relay", false, false, 0, true);
+	}
+
+	@Test
+	public void testADeadConnectionIsNotTheGuardsFault() throws Exception {
+		firstHopFails(null, false, true, 0, false);
+	}
+
+	/* A conflux set that an exit makes fail closes its other legs while they are built */
+	@Test
+	public void testACircuitThatWeCloseIsNotTheGuardsFault() throws Exception {
+		firstHopFails("closed", true, false, 0, false);
+	}
+
+	@Test
+	public void testACircuitWithNoTimeLeftIsNotTheGuardsFault() throws Exception {
+		firstHopFails(null, false, false, CircuitBuildTask.MIN_WAIT_MILLIS, false);
 	}
 }

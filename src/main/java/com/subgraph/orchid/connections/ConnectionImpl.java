@@ -665,8 +665,19 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         handshakeComplete = true;
     }
 
+    /* System.nanoTime() of the last cell received; valid once hasReceived */
+    private volatile long lastReceivedNanos;
+    private volatile boolean hasReceived;
+
+    /* Whether any cell, padding too, came on the connection since then (3.5.0) */
+    boolean hasReceivedSince(long nanos) {
+        return hasReceived && lastReceivedNanos - nanos > 0;
+    }
+
     void processCell(Cell cell) throws ConnectionIOException {
         updateLastActivity();
+        lastReceivedNanos = System.nanoTime();
+        hasReceived = true;
         final int command = cell.getCommand();
 
         /* Inbound RELAY_EARLY goes to its circuit too, which closes itself. */
@@ -774,6 +785,19 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
             final boolean needClose =  (!isClosed && circuitMap.isEmpty() && getIdleMilliseconds() > CONNECTION_IDLE_TIMEOUT);
             if(needClose) {
                 logger.debug("Closing connection to "+ this +" on idle timeout");
+                closeSocket();
+            }
+        } finally {
+            circuitsLock.unlock();
+        }
+    }
+
+    /* For a connection that gets no new circuits (ConnectionCacheImpl#replaceIfSilent) */
+    void closeIfUnused() {
+        circuitsLock.lock();
+        try {
+            if(!isClosed && circuitMap.isEmpty()) {
+                logger.debug("Closing connection to "+ this +", which was replaced");
                 closeSocket();
             }
         } finally {

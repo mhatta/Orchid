@@ -32,15 +32,18 @@ public interface ConnectionCache {
 	boolean isClosed();
 
 	/**
-	 * Put no new circuits on this connection: the next one to its relay
-	 * makes another connection.  The circuits it has stay on it.  For a
-	 * connection whose relay did not answer a request for a circuit, which
-	 * may be dead without TCP knowing.  The default implementation does
-	 * nothing.
+	 * If nothing was received on this connection since
+	 * <code>sinceNanos</code> (System.nanoTime()), put no new circuits on
+	 * it: the next one to its relay makes another connection.  The circuits
+	 * it has stay on it, and it is closed when it has none.  For a
+	 * connection on which a request for a circuit got no answer, which may
+	 * be dead without TCP knowing.  The default implementation does nothing.
 	 *
+	 * @return whether the connection was silent and is replaced
 	 * @since 3.5.0
 	 */
-	default void markBadForNewCircuits(Connection connection) {
+	default boolean replaceIfSilent(Connection connection, long sinceNanos) {
+		return false;
 	}
 
 	/**
