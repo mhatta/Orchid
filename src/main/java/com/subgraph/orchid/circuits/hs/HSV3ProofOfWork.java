@@ -24,7 +24,11 @@ final class HSV3ProofOfWork {
 	static final int CLIENT_POW_EFFORT_DOUBLE_UNTIL = 1000;
 	static final float CLIENT_POW_RETRY_MULTIPLIER = 1.5f;
 
-	/* How long a solve may take at most, whatever the effort */
+	/*
+	 * How long solving may take at most, whatever the effort, for all the
+	 * attempts to open one circuit: a service that asks for much and then
+	 * does not answer would otherwise get this much for each of them.
+	 */
 	static final long MAX_SOLVE_MILLIS = 3 * 60 * 1000;
 
 	private static volatile boolean warnedNoSolver;
@@ -62,6 +66,16 @@ final class HSV3ProofOfWork {
 	 */
 	static byte[] solveFor(HSV3Descriptor descriptor, int failures, TorConfig config, String serviceForLogging)
 			throws InterruptedException {
+		return solveFor(descriptor, failures, config, serviceForLogging, newDeadline());
+	}
+
+	/* The System.nanoTime() at which to give up, from now */
+	static long newDeadline() {
+		return System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MAX_SOLVE_MILLIS);
+	}
+
+	static byte[] solveFor(HSV3Descriptor descriptor, int failures, TorConfig config, String serviceForLogging, long deadline)
+			throws InterruptedException {
 		final HSV3PowParams params = descriptor.getPowParams();
 		final byte[] blinded = descriptor.getBlindedPublicKey();
 		if(params == null || blinded == null) {
@@ -88,13 +102,12 @@ final class HSV3ProofOfWork {
 		if(params.isExpired(System.currentTimeMillis() / 1000)) {
 			logger.info("The proof of work seed of "+ serviceForLogging +" has expired; solving with it anyway");
 		}
-		final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MAX_SOLVE_MILLIS);
 		final PowPuzzle puzzle = new PowPuzzle(blinded, params.getSeed(), (int) effort, new TorRandom().getBytes(16), deadline);
 		logger.info("Solving proof of work for "+ serviceForLogging +" (effort "+ effort +")");
 		final long t0 = System.nanoTime();
 		final PowSolution s = solver.solve(puzzle);
 		if(s == null) {
-			logger.info("Gave up the proof of work for "+ serviceForLogging +" after "+ MAX_SOLVE_MILLIS / 1000 +" seconds");
+			logger.info("Gave up the proof of work for "+ serviceForLogging +": "+ MAX_SOLVE_MILLIS / 1000 +" seconds of solving were not enough");
 			return null;
 		}
 		logger.info("Proof of work for "+ serviceForLogging +" (effort "+ effort +") found in "

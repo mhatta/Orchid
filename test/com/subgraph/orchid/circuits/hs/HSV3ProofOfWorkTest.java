@@ -65,4 +65,21 @@ public class HSV3ProofOfWorkTest {
 		// The test class path has no orchid-pow
 		assertNull(HSV3ProofOfWork.solveFor(descriptor(300), 0, new TorConfigImpl(), "x"));
 	}
+
+	/* All attempts for one circuit share the time that solving may take */
+	@Test
+	public void testTheDeadlineIsTheCallers() throws Exception {
+		final PowPuzzle[] seen = new PowPuzzle[1];
+		final TorConfigImpl config = new TorConfigImpl();
+		config.setOnionServicePowSolver(new PowSolver() {
+			public String getName() { return "test"; }
+			public boolean supports(String type) { return true; }
+			public PowSolution solve(PowPuzzle p) {
+				seen[0] = p;
+				return null;
+			}
+		});
+		assertNull(HSV3ProofOfWork.solveFor(descriptor(300), 0, config, "x", 12345));
+		assertEquals(12345, seen[0].getDeadlineNanos());
+	}
 }

@@ -36,7 +36,15 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
     private final HiddenService hiddenService;
     private final HSV3Descriptor serviceDescriptor;
 
+    /* When to stop solving puzzles for this circuit, all attempts together (System.nanoTime()) */
+    private final long powDeadline;
+
     public RendezvousCircuitBuilder(Directory directory, CircuitManagerImpl circuitManager, HiddenService hiddenService, HSV3Descriptor descriptor) {
+        this(directory, circuitManager, hiddenService, descriptor, HSV3ProofOfWork.newDeadline());
+    }
+
+    RendezvousCircuitBuilder(Directory directory, CircuitManagerImpl circuitManager, HiddenService hiddenService, HSV3Descriptor descriptor, long powDeadline) {
+        this.powDeadline = powDeadline;
         this.directory = directory;
         this.circuitManager = circuitManager;
         this.hiddenService = hiddenService;
@@ -88,7 +96,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         // Both circuits are ready: solve the service's puzzle, if it has one (3.5.0)
         final byte[] pow;
         try {
-            pow = HSV3ProofOfWork.solveFor(serviceDescriptor, hiddenService.getIntroductionFailures(), hiddenService.getConfig(), logServiceName());
+            pow = HSV3ProofOfWork.solveFor(serviceDescriptor, hiddenService.getIntroductionFailures(), hiddenService.getConfig(), logServiceName(), powDeadline);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             introductionProcessor.markCircuitForClose(false);

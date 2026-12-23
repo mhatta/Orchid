@@ -11,6 +11,8 @@
  */
 package com.subgraph.orchid.equix;
 
+import java.util.concurrent.locks.ReentrantLock;
+
 import com.subgraph.orchid.pow.PowPuzzle;
 import com.subgraph.orchid.pow.PowSolution;
 import com.subgraph.orchid.pow.PowSolver;
@@ -23,11 +25,15 @@ import com.subgraph.orchid.pow.PowSolver;
  *
  * <p>A nonce takes some 16 ms on a 2.3 GHz x86 core with a JIT (JDK 21),
  * against some 6 ms for Tor with its HashX compiler; a puzzle of effort E
- * takes about E / 2 nonces.  One thread; each instance keeps 2.3 MB of
- * working memory, so a solver solves one puzzle at a time.
+ * takes about E / 2 nonces.  Each instance keeps 2.3 MB of working memory
+ * and uses one core at a time: threads that solve different puzzles take
+ * turns, a nonce each, so that a service that asks for much work does not
+ * hold up another that asks for little.
  */
 public final class EquiXPowSolver implements PowSolver {
 	private final EquiX equix = new EquiX();
+	/* For equix; fair, so that the threads that solve take turns */
+	private final ReentrantLock turn = new ReentrantLock(true);
 
 	@Override
 	public String getName() {
@@ -40,28 +46,29 @@ public final class EquiXPowSolver implements PowSolver {
 	}
 
 	@Override
-	public synchronized PowSolution solve(PowPuzzle puzzle) throws InterruptedException {
+	public PowSolution solve(PowPuzzle puzzle) throws InterruptedException {
 		final byte[] nonce = puzzle.getFirstNonce();
 		final byte[] seedHead = new byte[4];
 		System.arraycopy(puzzle.getSeed(), 0, seedHead, 0, 4);
 		final long effort = puzzle.getEffort() & 0xFFFFFFFFL;
 		final int[][] sols = new int[EquiX.MAX_SOLS][];
 		while(true) {
-			if(Thread.interrupted()) {
-				throw new InterruptedException();
-			}
-			if(puzzle.isExpired()) {
-				return null;
-			}
 			final byte[] challenge = puzzle.challenge(nonce);
-			final HashX h = HashX.make(challenge);
-			if(h != null) {
-				final int n = equix.solve(h, sols);
-				for(int i = 0; i < n; i++) {
-					final byte[] bytes = pack(sols[i]);
-					if(meetsEffort(challenge, bytes, effort)) {
-						return new PowSolution(nonce, puzzle.getEffort(), seedHead, bytes);
-					}
+			final int n;
+			turn.lockInterruptibly();
+			try {
+				if(puzzle.isExpired()) {
+					return null;
+				}
+				final HashX h = HashX.make(challenge);
+				n = (h == null) ? 0 : equix.solve(h, sols);
+			} finally {
+				turn.unlock();
+			}
+			for(int i = 0; i < n; i++) {
+				final byte[] bytes = pack(sols[i]);
+				if(meetsEffort(challenge, bytes, effort)) {
+					return new PowSolution(nonce, puzzle.getEffort(), seedHead, bytes);
 				}
 			}
 			PowPuzzle.increment(nonce);

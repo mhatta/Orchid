@@ -288,8 +288,9 @@ public class HiddenServiceManager {
         }
 
         OnionServiceConnectException.Stage failure = OnionServiceConnectException.Stage.RENDEZVOUS_FAILED;
+        final long powDeadline = HSV3ProofOfWork.newDeadline();
         for(int i = 0; i < RENDEZVOUS_RETRY_COUNT; i++) {
-            final RendezvousCircuitBuilder builder = new RendezvousCircuitBuilder(directory, circuitManager, hs, descriptor);
+            final RendezvousCircuitBuilder builder = new RendezvousCircuitBuilder(directory, circuitManager, hs, descriptor, powDeadline);
             final HiddenServiceCircuit c = openRendezvousCircuit(hs, builder);
             if(c != null) {
                 return c;

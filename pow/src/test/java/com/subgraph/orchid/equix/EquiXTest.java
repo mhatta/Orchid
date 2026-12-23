@@ -171,4 +171,26 @@ public class EquiXTest {
 		final PowSolution s = new PowSolution(hex("2eff9fdbc34326d9d2f18ed277469c63"), 100000, hex("86fb0acf"), hex("400cb091139f86b352119f6e131802d6"));
 		assertEquals("01" +"2eff9fdbc34326d9d2f18ed277469c63" +"000186a0" +"86fb0acf" +"400cb091139f86b352119f6e131802d6", hex(s.encodeExtensionBody()));
 	}
+
+	/* A puzzle that takes for ever, of a hostile service, does not hold up one that takes a moment */
+	@Test(timeout = 60000)
+	public void testSolversTakeTurns() throws Exception {
+		final EquiXPowSolver solver = new EquiXPowSolver();
+		final boolean[] interrupted = new boolean[1];
+		final Thread hostile = new Thread(() -> {
+			try {
+				solver.solve(new PowPuzzle(new byte[32], new byte[32], -1, new byte[16], 0));
+			} catch(InterruptedException e) {
+				interrupted[0] = true;
+			}
+		});
+		hostile.start();
+		Thread.sleep(200);
+		final PowPuzzle p = new PowPuzzle(new byte[32], new byte[32], 10, new byte[16], 0);
+		assertTrue(EquiXPowSolver.verify(p, solver.solve(p)));
+		assertTrue(hostile.isAlive());
+		hostile.interrupt();
+		hostile.join();
+		assertTrue(interrupted[0]);
+	}
 }
