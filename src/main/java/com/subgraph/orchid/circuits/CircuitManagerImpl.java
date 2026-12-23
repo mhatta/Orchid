@@ -784,37 +784,16 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 		return config.getSafeLogging() ? com.subgraph.orchid.logging.SafeLogging.SCRUBBED : target;
 	}
 
-	/* Public since 3.4.0: the first hop's address is checked with it too (OrAddressChooser). */
+	/*
+	 * Public since 3.4.0: the first hop's address was checked with it too.
+	 * Since 3.5.0 see InternalAddresses, the one rule for every address.
+	 */
 	public static boolean isInternalAddress(IPv4Address address) {
-		final int a = address.getAddressData();
-		final int first = (a >>> 24) & 0xFF;
-		return first == 0							// "this network"
-				|| first == 10						// RFC 1918
-				|| first == 127						// loopback
-				|| (a & 0xFFC00000) == 0x64400000	// 100.64.0.0/10, shared address space
-				|| (a & 0xFFFF0000) == 0xA9FE0000	// 169.254.0.0/16, link local
-				|| (a & 0xFFF00000) == 0xAC100000	// 172.16.0.0/12, RFC 1918
-				|| (a & 0xFFFF0000) == 0xC0A80000	// 192.168.0.0/16, RFC 1918
-				|| first >= 224;					// multicast, reserved, broadcast
+		return com.subgraph.orchid.data.InternalAddresses.isInternal(address);
 	}
 
-	/*
-	 * As ClientRejectInternalAddresses in Tor: the unspecified address,
-	 * loopback, link-local, site-local, unique local (fc00::/7) and
-	 * multicast; an IPv4-mapped or IPv4-compatible address as the IPv4
-	 * address it carries.
-	 */
 	static boolean isInternalAddress(IPv6Address address) {
-		final IPv4Address embedded = address.getEmbeddedIPv4Address();
-		if(embedded != null) {
-			return isInternalAddress(embedded);
-		}
-		final byte[] a = address.getAddressBytes();
-		final int first = a[0] & 0xFF, second = a[1] & 0xFF;
-		return (first & 0xFE) == 0xFC						// fc00::/7, unique local
-				|| (first == 0xFE && (second & 0xC0) == 0x80)	// fe80::/10, link local
-				|| (first == 0xFE && (second & 0xC0) == 0xC0)	// fec0::/10, site local
-				|| first == 0xFF;								// multicast
+		return com.subgraph.orchid.data.InternalAddresses.isInternal(address);
 	}
 
 	public Stream openExitStreamTo(IPv4Address address, int port)

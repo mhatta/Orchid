@@ -73,7 +73,7 @@ public final class OrAddressChooser {
 	 */
 	private static boolean isPublicIPv4(Router router, TorConfig config) {
 		return config.getTestingTorNetwork()
-				|| !com.subgraph.orchid.circuits.CircuitManagerImpl.isInternalAddress(router.getAddress());
+				|| !com.subgraph.orchid.data.InternalAddresses.isInternal(router.getAddress());
 	}
 
 	/*

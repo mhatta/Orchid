@@ -43,9 +43,11 @@ public class OrPortAddressesTest {
 		assertTrue(OrPortAddresses.isPublic(InetAddress.getByName("2620:13:4000:6000::1000:118")));
 		assertTrue(OrPortAddresses.isPublic(InetAddress.getByName("2001:db8::1")));	// as Tor
 		for(String s: new String[] { "::", "::1", "fe80::1", "fec0::1", "fc00::1", "fd12:3456::1", "ff02::1",
-				"::102:304" }) {
+				"::a00:1", "::ffff:10.0.0.1" }) {
 			assertFalse(s, OrPortAddresses.isPublic(InetAddress.getByName(s)));
 		}
 		assertFalse(OrPortAddresses.isPublic(InetAddress.getByName("192.0.2.1")));
+		// Since 3.5.0 one rule: ::a.b.c.d is judged by the IPv4 address it carries
+		assertTrue(OrPortAddresses.isPublic(InetAddress.getByName("::102:304")));
 	}
 }
