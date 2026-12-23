@@ -269,10 +269,16 @@ public final class ChutneyCheck {
 	}
 
 	/*
-	 * Hokorobi's needs (3.5.0): where an onion service stream fails.  The service has 5858 (the echo server),
+	 * Hokorobi's needs (3.5.0): where an onion service stream fails, and
+	 * what the descriptor says.  The service has 5858 (the echo server),
 	 * 5859 with no server behind it, and no 5860.
 	 */
 	private static void checkOnionServiceAnswers(TorClient client, String onion) throws Exception {
+		final com.subgraph.orchid.OnionServiceInfo info = client.getOnionServiceInfo(onion, STREAM_TIMEOUT_MS);
+		log("descriptor: "+ info);
+		check("descriptor: introduction points, congestion control, proof of work",
+				info.getIntroductionPointCount() > 0 && info.supportsCongestionControl() && info.hasProofOfWork()
+				&& !info.isSingleOnionService() && !info.isClientAuthUsed());
 		check("a port the service lacks: STREAM, DONE",
 				onionFailure(client, onion, 5860, com.subgraph.orchid.OnionServiceConnectException.Stage.STREAM, com.subgraph.orchid.RelayCell.REASON_DONE));
 		// Tor's services send MISC rather than CONNECTREFUSED (connection_edge_end)

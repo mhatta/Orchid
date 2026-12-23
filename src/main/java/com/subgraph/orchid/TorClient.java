@@ -551,6 +551,26 @@ public class TorClient implements AutoCloseable {
     }
 
     /**
+     * Fetch the descriptor of an onion service, or take the one held, and
+     * say what it tells: single onion service, client authorization,
+     * introduction points, congestion control, proof of work.  No circuit
+     * to the service is made and nothing is sent to it, only to the
+     * directories that hold its descriptor.  For tools that check onion
+     * services; see {@link OnionServiceInfo}.
+     *
+     * @param timeoutMillis how long to wait (0: 2 minutes)
+     * @throws OnionServiceConnectException with the stage at which it
+     *         failed: a bad address, no descriptor, a descriptor for other
+     *         clients (client authorization)
+     * @throws TimeoutException after <code>timeoutMillis</code>
+     * @since 3.5.0
+     */
+    public OnionServiceInfo getOnionServiceInfo(String onion, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+        ensureStarted();
+        return circuitManager.getOnionServiceInfo(onion, timeoutMillis);
+    }
+
+    /**
      * Look up a name through an exit, as {@link #resolve(String, String, long)},
      * with these options.  The result names the exit that answered
      * ({@link ResolveResult#getExit()}).

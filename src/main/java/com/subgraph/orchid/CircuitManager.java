@@ -179,6 +179,17 @@ public interface CircuitManager {
 	}
 
 	/**
+	 * What the descriptor of an onion service says: see
+	 * {@link TorClient#getOnionServiceInfo(String, long)}.  The default
+	 * implementation refuses.
+	 *
+	 * @since 3.5.0
+	 */
+	default OnionServiceInfo getOnionServiceInfo(String onion, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		throw new OpenFailedException("Onion service descriptors are not supported by "+ getClass().getName());
+	}
+
+	/**
 	 * Open a stream with these options: see {@link TorClient#openExitStreamTo(String, int, StreamOptions)}.
 	 * The default implementation knows only the isolation key and the
 	 * timeout, and refuses an exit constraint.

@@ -19,6 +19,7 @@ import com.subgraph.orchid.Directory;
 import com.subgraph.orchid.HiddenServiceCircuit;
 import com.subgraph.orchid.IsolationLimitException;
 import com.subgraph.orchid.OnionServiceConnectException;
+import com.subgraph.orchid.OnionServiceInfo;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
@@ -124,6 +125,47 @@ public class HiddenServiceManager {
                 throw e;
             }
         }
+    }
+
+    /**
+     * The descriptor of the service, as {@link com.subgraph.orchid.TorClient#getOnionServiceInfo(String, long)}
+     * gives it: the one held, or one fetched, waiting up to
+     * <code>timeoutMillis</code> (0: 2 minutes).  No circuit to the
+     * service is made.
+     *
+     * @since 3.5.0
+     */
+    public OnionServiceInfo getServiceInfo(String onion, long timeoutMillis) throws OpenFailedException, InterruptedException, TimeoutException {
+        final HiddenService hs = getHiddenServiceForOnion(onion);
+        final FutureTask<HSV3Descriptor> task = new FutureTask<HSV3Descriptor>(new Callable<HSV3Descriptor>() {
+            public HSV3Descriptor call() throws OpenFailedException {
+                synchronized(hs.getConnectLock()) {
+                    return getDescriptorFor(hs);
+                }
+            }
+        });
+        try {
+            connector.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            throw new OpenFailedException("Orchid is stopping");
+        }
+        final HSV3Descriptor d;
+        try {
+            d = task.get((timeoutMillis > 0) ? timeoutMillis : DEFAULT_OPEN_TIMEOUT, TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            if(e.getCause() instanceof OpenFailedException) {
+                throw (OpenFailedException) e.getCause();
+            }
+            throw new OnionServiceConnectException("Failed to fetch the descriptor of "+ hs.getOnionAddressForLogging()
+                    +": "+ e.getCause().getClass().getSimpleName(), OnionServiceConnectException.Stage.DESCRIPTOR_UNREACHABLE);
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            throw new TimeoutException("The descriptor of the onion service did not come in time");
+        }
+        final HSV3PowParams pow = d.getPowParams();
+        return new OnionServiceInfo(d.isSingleOnionService(), d.isClientAuthUsed(), d.isIntroAuthRequired(),
+                d.getIntroductionPoints().size(), d.supportsCongestionControl(), d.getFlowControlSendmeIncrement(),
+                pow != null, (pow == null) ? 0 : pow.getSuggestedEffort(), d.getRevisionCounter(), d.getLifetimeMinutes());
     }
 
     private static void discard(HiddenService hs, HiddenServiceCircuit circuit) {

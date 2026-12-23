@@ -363,6 +363,12 @@ public class HiddenServiceCircuitReuseTest {
 			assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.ADDRESS, e.getStage());
 			assertEquals(0xF6, e.getSocksExtendedError());
 		}
+		try {
+			m.getServiceInfo(ONION_A, 5000);
+			fail("expected OnionServiceConnectException");
+		} catch(com.subgraph.orchid.OnionServiceConnectException e) {
+			assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.NO_CONSENSUS, e.getStage());
+		}
 		final com.subgraph.orchid.OnionServiceConnectException.Stage[] stages = com.subgraph.orchid.OnionServiceConnectException.Stage.values();
 		final int[] codes = { 0xF6, -1, 0xF0, 0xF0, 0xF1, 0xF4, 0xF5, 0xF2, 0xF2, 0xF3, -1 };
 		assertEquals(codes.length, stages.length);
