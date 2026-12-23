@@ -1,6 +1,7 @@
 /.nb-gradle/
 /.gradle/
 /build/
+/pow/build/
 /private/
 
 *.class

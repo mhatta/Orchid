@@ -1,0 +1,139 @@
+/*
+ * orchid-pow (org.mhatta:orchid-pow): the client puzzle of onion services,
+ * Equi-X in pure Java, under the LGPL-3.0 (see LICENSE).  Orchid finds it
+ * with ServiceLoader when it is on the class path.  Its version is Orchid's,
+ * and the root project's centralBundle puts both in one bundle.
+ */
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'signing'
+}
+
+group = rootProject.group
+version = rootProject.version
+
+repositories {
+    flatDir { dirs rootProject.file('lib') }
+    mavenCentral()
+}
+
+dependencies {
+    // The SPI (com.subgraph.orchid.pow) is Orchid's; applications have Orchid already.
+    compileOnly rootProject
+    testImplementation rootProject
+    testImplementation 'junit:junit:4.13.2'
+    testRuntimeOnly 'org.hamcrest:hamcrest-core:1.3'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:-options'
+}
+
+test {
+    useJUnit()
+    testLogging {
+        events 'failed'
+        exceptionFormat = 'full'
+    }
+}
+
+jar {
+    manifest {
+        attributes 'Automatic-Module-Name': 'com.subgraph.orchid.equix'
+    }
+    from('LICENSE') { into 'META-INF' }
+    from('COPYING.LESSER') { into 'META-INF' }
+    from('COPYING') { into 'META-INF' }
+}
+
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
+javadoc {
+    options.addBooleanOption('notimestamp', true)
+    options.encoding = 'UTF-8'
+    options.addStringOption('Xdoclint:all,-missing', '-quiet')
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    dirPermissions { unix('rwxr-xr-x') }
+    filePermissions { unix('rw-r--r--') }
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            groupId = 'org.mhatta'
+            artifactId = 'orchid-pow'
+            from components.java
+            pom {
+                name = 'Orchid PoW'
+                description = 'The client puzzle (proof of work, Equi-X) of Tor onion services in pure Java, for Orchid.'
+                url = 'https://github.com/mhatta/Orchid'
+                inceptionYear = '2026'
+                licenses {
+                    license {
+                        name = 'LGPL-3.0-only'
+                        url = 'https://www.gnu.org/licenses/lgpl-3.0.html'
+                        distribution = 'repo'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'mhatta'
+                        name = 'Masayuki Hatta'
+                        email = 'mhatta@mhatta.org'
+                    }
+                    developer {
+                        name = 'tevador'
+                        email = 'tevador@gmail.com'
+                    }
+                }
+                scm {
+                    url = 'https://github.com/mhatta/Orchid'
+                    connection = 'scm:git:https://github.com/mhatta/Orchid.git'
+                    developerConnection = 'scm:git:ssh://git@github.com/mhatta/Orchid.git'
+                    tag = "v${project.version}"
+                }
+            }
+            // The POM of a project dependency on a compileOnly rootProject has none: say it
+            pom.withXml {
+                def deps = asNode().appendNode('dependencies')
+                def d = deps.appendNode('dependency')
+                d.appendNode('groupId', 'org.mhatta')
+                d.appendNode('artifactId', 'orchid')
+                d.appendNode('version', project.version.toString())
+                d.appendNode('scope', 'provided')
+            }
+        }
+    }
+    repositories {
+        // The root project's staging directory: one bundle for both artifacts
+        maven {
+            name = 'staging'
+            url = rootProject.layout.buildDirectory.dir('staging-deploy')
+        }
+    }
+}
+
+signing {
+    useGpgCmd()
+    sign publishing.publications.maven
+}
+
+tasks.withType(Sign).configureEach {
+    dependsOn ':checkReleaseVersion'
+    onlyIf { gradle.taskGraph.hasTask(':centralBundle') }
+}
+
+tasks.named('publishMavenPublicationToStagingRepository') {
+    dependsOn ':checkReleaseVersion'
+    mustRunAfter ':cleanStaging'
+}

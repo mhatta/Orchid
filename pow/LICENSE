@@ -1,0 +1,22 @@
+orchid-pow: the client puzzle (proof of work) of onion services for
+Orchid, in pure Java.
+
+It is a port of tevador's HashX and Equi-X as Tor includes them
+(src/ext/equix):
+
+  Copyright (c) 2020 tevador <tevador@gmail.com>
+  Port to Java: Copyright (c) 2026 Masayuki Hatta <mhatta@mhatta.org>
+
+This library is free software: you can redistribute it and/or modify it
+under the terms of the GNU Lesser General Public License, version 3, as
+published by the Free Software Foundation (COPYING.LESSER, which
+supplements the GNU General Public License, version 3, in COPYING).
+
+This library is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser
+General Public License for more details.
+
+Its BLAKE2b follows RFC 7693.  Orchid itself, which this library is used
+by and depends on, is under the BSD licence of its LICENSE file; this
+library is a separate jar so that Orchid stays under that licence.

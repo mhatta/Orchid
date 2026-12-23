@@ -361,8 +361,8 @@ tasks.named('publishMavenPublicationToStagingRepository') {
 
 tasks.register('centralBundle', Zip) {
     group = 'publishing'
-    description = 'Makes the bundle to upload to the Maven Central Portal (build/distributions/orchid-<version>-bundle.zip).'
-    dependsOn 'publishMavenPublicationToStagingRepository'
+    description = 'Makes the bundle to upload to the Maven Central Portal (build/distributions/orchid-<version>-bundle.zip), with orchid-pow.'
+    dependsOn 'publishMavenPublicationToStagingRepository', ':orchid-pow:publishMavenPublicationToStagingRepository'
     archiveFileName = "orchid-${project.version}-bundle.zip"
     destinationDirectory = layout.buildDirectory.dir('distributions')
     from layout.buildDirectory.dir('staging-deploy')

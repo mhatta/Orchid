@@ -1,1 +1,6 @@
 rootProject.name = 'Orchid'
+
+// The client puzzle solver of onion services, under the LGPL: a jar of its
+// own (org.mhatta:orchid-pow), so that Orchid stays under its BSD licence.
+include 'orchid-pow'
+project(':orchid-pow').projectDir = file('pow')
