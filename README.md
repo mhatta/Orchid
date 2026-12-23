@@ -46,10 +46,17 @@ Where plain bridges are blocked, Orchid reaches bridges through
 to a web site, and **obfs4** (since 3.3.0), which looks like random bytes,
 both in pure Java; see [Bridges](#bridges) below.
 
-Orchid does not yet speak some newer parts of the protocol that Tor and Arti
-use: conflux and proof of work for onion services; and of the pluggable
-transports it has WebTunnel and obfs4, not Snowflake or meek (others can be
-plugged in through `com.subgraph.orchid.transport.Transport`).  Relays and network observers can
+Since 3.5.0 Orchid sends the streams of exit circuits over **conflux** sets
+([proposal 329](https://spec.torproject.org/proposals/329-traffic-splitting.html)),
+two circuits to one exit linked into one, as Tor does by default, and
+solves the **proof of work** puzzle of onion services under attack
+([proposal 327](https://spec.torproject.org/proposals/327-pow-over-intro.html))
+with the separate `orchid-pow` module (see
+[Onion services that ask for proof of work](#onion-services-that-ask-for-proof-of-work)).
+
+Of the pluggable transports Orchid has WebTunnel and obfs4, not Snowflake or
+meek (others can be plugged in through
+`com.subgraph.orchid.transport.Transport`).  Relays and network observers can
 therefore tell an Orchid client from a Tor client, and there are far fewer
 Orchid users to blend in with: the anonymity set is smaller than Tor's.  Use
 Tor Browser where that matters.
@@ -57,8 +64,7 @@ Tor Browser where that matters.
 | Difference from Tor | Who can see it |
 |---|---|
 | TLS ClientHello of the Java platform (JSSE, or Conscrypt on Android) | the network, censors, the guard |
-| No conflux | the exit |
-| No proof of work for onion services | onion services under attack |
+| No proof of work for onion services without `orchid-pow` on the class path | onion services under attack |
 
 ## How can Orchid be used?
 
@@ -188,13 +194,36 @@ TorConfig config = client.getConfig();
 config.addOnionClientAuth("xxxx...xxxx.onion", "<52 character base32 private key>");
 ```
 
+### Onion services that ask for proof of work
+
+An onion service under attack may ask clients to solve a puzzle (Equi-X)
+before it answers; Tor 0.4.8 and later do it, and the service serves those
+who do first.  Since 3.5.0 Orchid solves it when a solver is on the class
+path: the `orchid-pow` artifact, a pure Java port of Equi-X and HashX,
+licensed under the LGPL 3.0 (as tevador's original), apart from the
+BSD-licensed `orchid` jar so that applications that do not want it need not
+take it.
+
+```groovy
+dependencies {
+    implementation 'org.mhatta:orchid:3.5.0'
+    implementation 'org.mhatta:orchid-pow:3.5.0'
+}
+```
+
+The effort follows the service's suggestion and Tor's rules for retries,
+up to `OnionServicePowMaxEffort` (10000 by default, as Tor's; 0 never
+solves).  The time a puzzle takes grows with the effort, and is longer on
+a phone than on a desktop.  Another solver can be given with
+`TorConfig#setOnionServicePowSolver()` (`com.subgraph.orchid.pow.PowSolver`).
+
 ## How to use as a library
 
 Releases from 2.4.0 on are on Maven Central:
 
 ```groovy
 dependencies {
-    implementation 'org.mhatta:orchid:3.4.0'
+    implementation 'org.mhatta:orchid:3.5.0'
 }
 ```
 
@@ -202,7 +231,7 @@ dependencies {
 <dependency>
   <groupId>org.mhatta</groupId>
   <artifactId>orchid</artifactId>
-  <version>3.4.0</version>
+  <version>3.5.0</version>
 </dependency>
 ```
 
@@ -284,6 +313,54 @@ relays with an IPv6 ORPort are chosen as guards.  Orchid does not find out
 by itself which families the network has: an application that knows
 (Android's `LinkProperties`, say) sets the options.  Before 3.4.0 Orchid
 connected to relays over IPv4 only.
+
+### Choosing the exit, and which circuit a stream went over
+
+`StreamOptions` (since 3.5.0) says how one stream is to be opened:
+
+```java
+StreamOptions o = StreamOptions.builder()
+        .exitCountries("de", "nl")   // or .exitFingerprint("$ABCD...")
+        .freshCircuit()              // a circuit no other stream uses
+        .timeoutMillis(30000)
+        .build();
+Socket s = client.getSocketFactory(o).createSocket("example.com", 443);
+CircuitInfo info = client.getCircuitInfo(s);   // the path, exit first to last
+```
+
+`TorClient#openExitStreamTo(host, port, options)` and
+`resolve(host, options)` take the same options; `ResolveResult#getExit()`
+names the exit that answered, and with `reportInternalAnswers()`
+`getInternalAddresses()` gives the internal addresses it would otherwise
+drop.  A request whose exit no relay can be fails at once, rather than
+leaving from another exit.  A relay pinned by fingerprint need not have
+the Exit flag, as with Tor's ExitNodes.  `InternalAddresses` says which
+addresses Orchid treats as internal.
+
+Since 3.5.0 a literal `null` as third argument of
+`openExitStreamTo(host, port, null, timeout)` or `resolve(host, null, ...)`
+is ambiguous: write `(String) null`.
+
+### Conflux
+
+With congestion control (on by default), Orchid keeps conflux sets built in
+advance once applications use exit streams, as Tor does, and new exit
+streams take them first; without one they use ordinary circuits.  Each set
+is two circuits to one exit that supports conflux, through other guards and
+middle relays; the cells of the streams go over the faster circuit and are
+put back in order.  `ConfluxEnabled` (auto: as the consensus says, on) and
+`ConfluxClientUX` (`throughput`, `latency`, `throughput_lowmem`,
+`latency_lowmem`) are Tor's options.  `CircuitInfo#getConfluxLegs()` gives
+the paths of the other circuits of a stream's set.  Onion services do not
+use conflux, in Tor either.
+
+### Connecting to relays
+
+When a relay cannot be reached over the address family chosen first,
+Orchid tries its other ORPort, if it has one and the options allow that
+family (since 3.5.0): with the defaults, an IPv4 address that cannot be
+reached is followed by the relay's IPv6 address.  Bridges keep to their
+bridge line.
 
 ### Stopping a client
 
