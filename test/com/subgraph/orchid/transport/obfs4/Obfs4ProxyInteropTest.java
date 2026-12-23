@@ -44,6 +44,9 @@ public class Obfs4ProxyInteropTest {
 
 	private ServerSocket echo;
 	private Process proxy;
+	/* What obfs4proxy printed after it started, and the thread that reads it */
+	private StringBuffer proxyOutput;
+	private Thread proxyReader;
 
 	private static String obfs4proxy() {
 		for(String dir: System.getenv("PATH").split(File.pathSeparator)) {
@@ -103,7 +106,7 @@ public class Obfs4ProxyInteropTest {
 		final String binary = obfs4proxy();
 		Assume.assumeTrue("obfs4proxy is not installed", binary != null);
 		final int port = freePort();
-		final File state = tmp.newFolder("state"+ iatMode);
+		final File state = tmp.newFolder();
 		final ProcessBuilder pb = new ProcessBuilder(binary);
 		final Map<String, String> env = pb.environment();
 		env.put("TOR_PT_MANAGED_TRANSPORT_VER", "1");
@@ -120,6 +123,7 @@ public class Obfs4ProxyInteropTest {
 		while((line = out.readLine()) != null) {
 			final Matcher m = smethod.matcher(line);
 			if(m.find()) {
+				readOutput(out);
 				return new String[] { Integer.toString(port), m.group(1) };
 			}
 			if(line.startsWith("SMETHODS DONE") || line.contains("ERROR")) {
@@ -130,7 +134,54 @@ public class Obfs4ProxyInteropTest {
 		return null;
 	}
 
+	private void readOutput(final BufferedReader out) {
+		final StringBuffer sb = new StringBuffer();
+		proxyOutput = sb;
+		proxyReader = new Thread(new Runnable() {
+			public void run() {
+				try {
+					String line;
+					while((line = out.readLine()) != null) {
+						sb.append(line).append('\n');
+					}
+				} catch(IOException e) {
+					// stopped
+				}
+			}
+		});
+		proxyReader.setDaemon(true);
+		proxyReader.start();
+	}
+
+	/*
+	 * Whether obfs4proxy crashed on a bug of its own: in iat-mode 2 its
+	 * Write() panics when the length it draws for a segment is 0.  Which
+	 * lengths it can draw depends on a seed that each new state directory
+	 * gets, so that the test failed about once in 70 runs.
+	 */
+	private boolean proxyDrewLengthZero() throws InterruptedException {
+		if(!proxy.waitFor(5, TimeUnit.SECONDS)) {
+			return false;
+		}
+		proxyReader.join(5000);
+		return proxyOutput.toString().contains("BUG: Write(), iat length was 0");
+	}
+
 	private void roundTrip(int iatMode) throws Exception {
+		for(int attempt = 1; ; attempt++) {
+			try {
+				roundTripOnce(iatMode);
+				return;
+			} catch(IOException e) {
+				if(attempt == 5 || !proxyDrewLengthZero()) {
+					throw e;
+				}
+				// Again, with a server of another seed
+			}
+		}
+	}
+
+	private void roundTripOnce(int iatMode) throws Exception {
 		final String[] server = startServer(iatMode);
 		final Map<String, String> args = new HashMap<String, String>();
 		args.put("cert", server[1]);
