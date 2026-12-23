@@ -125,6 +125,9 @@ final class ConfluxPool implements ConfluxSet.Owner {
 	/* Every second, from the circuit creation task */
 	void maintain(List<? extends ExitTarget> predictedPorts) {
 		checkTimeouts();
+		if(isBackingOff()) {
+			return;
+		}
 		if(predictedPorts.isEmpty() || !isEnabled() || !directory.haveMinimumRouterInfo()) {
 			return;
 		}
@@ -213,8 +216,39 @@ final class ConfluxPool implements ConfluxSet.Owner {
 		launcher.build(leg, handler);
 	}
 
+	/*
+	 * After a set could not be linked, no other is begun for 2 seconds,
+	 * then 4, up to about a minute, until one links.  Otherwise a client
+	 * that cannot have sets (one guard or bridge that works, say, or no
+	 * network) would build circuits for them every second for as long as
+	 * ports are predicted.  Streams go over ordinary circuits meanwhile.
+	 */
+	final static int MAX_BACKOFF_SHIFT = 6;
+	private final Object backoffLock = new Object();
+	private int failures;
+	private long retryAtNanos;
+
+	boolean isBackingOff() {
+		synchronized(backoffLock) {
+			return failures > 0 && System.nanoTime() - retryAtNanos < 0;
+		}
+	}
+
+	private void noteFailure() {
+		synchronized(backoffLock) {
+			if(failures > 0 && System.nanoTime() - retryAtNanos < 0) {
+				return;		// one of the same round
+			}
+			failures = Math.min(failures + 1, MAX_BACKOFF_SHIFT);
+			retryAtNanos = System.nanoTime() + (1000000000L << failures);
+		}
+	}
+
 	@Override
 	public void setLinked(ConfluxSet set) {
+		synchronized(backoffLock) {
+			failures = 0;
+		}
 		final ExitCircuitImpl c = set.getStreamCircuit();
 		if(c != null) {
 			launcher.linked(c);
@@ -224,6 +258,9 @@ final class ConfluxPool implements ConfluxSet.Owner {
 	@Override
 	public void setClosed(ConfluxSet set) {
 		sets.remove(set);
+		if(!set.wasLinked() && !set.isAbandoned()) {
+			noteFailure();
+		}
 	}
 
 	private void checkTimeouts() {

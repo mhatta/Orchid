@@ -617,4 +617,18 @@ public class ConfluxTest {
 		l.relayOf(streams).drain();
 		assertEquals(0, received(l.relayOf(streams), RelayCell.RELAY_COMMAND_XOFF).size());
 	}
+
+	@Test
+	public void testThePoolWaitsAfterAFailedSet() {
+		final ConfluxPool pool = new ConfluxPool(new TorConfigImpl(), createNiceMock(Directory.class), null, null, null);
+		final FakeRelay relay = new FakeRelay(3);
+		assertFalse(pool.isBackingOff());
+		final ConfluxSet unwanted = new ConfluxSet(new byte[ConfluxCells.NONCE_LEN], relay.router(EXIT), 2, 3, 0, true, pool);
+		unwanted.abandon("retired");
+		assertFalse(pool.isBackingOff());
+		new ConfluxSet(new byte[ConfluxCells.NONCE_LEN], relay.router(EXIT), 2, 3, 0, true, pool).close("no leg could be linked");
+		assertTrue(pool.isBackingOff());
+		pool.setLinked(unwanted);
+		assertFalse(pool.isBackingOff());
+	}
 }

@@ -224,7 +224,11 @@ public class CircuitPathChooser {
 		excludeChosenRouterAndRelated(middleRouter, excluded);
 		final Set<Router> forEntry = new HashSet<Router>(excluded);
 		forEntry.addAll(avoidGuards);
-		final Router entryRouter = chooseEntryNode(forEntry);
+		Router entryRouter = chooseEntryNode(forEntry);
+		if(entryRouter == null && config.getUseBridges()) {
+			// Of several bridges only one works: both legs through it, as with one bridge line
+			entryRouter = chooseEntryNode(excluded);
+		}
 		if(entryRouter == null) {
 			throw new PathSelectionFailedException("Failed to select an entry node for a conflux leg");
 		}

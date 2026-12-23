@@ -70,6 +70,39 @@ public class CircuitPathChooserTest {
 		}
 	}
 
+	/*
+	 * Two bridge lines of which one works: the second leg of a conflux set
+	 * goes through the same bridge.  It failed, and the whole set with it,
+	 * and another was begun a second later, for ever.
+	 */
+	@Test
+	public void testConfluxLegsShareTheOnlyBridgeThatWorks() throws Exception {
+		final java.util.List<Router> routers = new java.util.ArrayList<Router>();
+		for(int i = 0; i < 6; i++) {
+			routers.add(relay("r"+ i, "20."+ i +".0.1"));
+		}
+		final Router bridge = relay("b", "30.0.0.1");
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getAllRouters()).andStubReturn(routers);
+		replay(directory);
+		final com.subgraph.orchid.config.TorConfigImpl config = new com.subgraph.orchid.config.TorConfigImpl();
+		final CircuitPathChooser chooser = new CircuitPathChooser(config, directory, new CircuitNodeChooser(config, directory)) {
+			@Override
+			public Router chooseEntryNode(java.util.Set<Router> excluded) {
+				return excluded.contains(bridge) ? null : bridge;
+			}
+		};
+		final java.util.Set<Router> used = Collections.singleton(bridge);
+		try {
+			chooser.choosePathForConfluxLeg(routers.get(0), used, Collections.<Router>emptySet());
+			fail("without bridges, each leg has a guard of its own");
+		} catch (PathSelectionFailedException e) {
+			// expected
+		}
+		config.setUseBridges(true);
+		org.junit.Assert.assertSame(bridge, chooser.choosePathForConfluxLeg(routers.get(0), used, Collections.<Router>emptySet()).get(0));
+	}
+
 	private static Router relay(String name, String address) {
 		final Router r = createNiceMock(Router.class);
 		expect(r.getNickname()).andStubReturn(name);
