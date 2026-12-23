@@ -132,7 +132,7 @@ public class CircuitPathChooser {
 		excludeChosenRouterAndRelated(entryRouter, excluded);
 		final Router layer2 = vanguards.chooseLayer2(excluded);
 		if(layer2 == null) {
-			throw new PathSelectionFailedException("No layer-2 guard can be used with the guard "+ entryRouter.getNickname());
+			throw new PathSelectionFailedException("No layer-2 guard can be used with the guard "+ com.subgraph.orchid.logging.SafeLogging.relay(entryRouter));
 		}
 		excludeChosenRouterAndRelated(layer2, excluded);
 		final Router finalRouter = chooseMiddleNode(excluded);

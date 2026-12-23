@@ -14,6 +14,7 @@ import com.subgraph.orchid.crypto.TorNTorKeyAgreement;
 import com.subgraph.orchid.crypto.TorNTorV3KeyAgreement;
 import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.logging.SafeLogging;
 
 /**
  * Builds a circuit hop by hop.
@@ -166,7 +167,7 @@ public class CircuitExtender {
             throw new TorException("Cannot EXTEND an empty circuit");
         }
         if(targetRouter.getNTorOnionKey() == null) {
-            throw new TorException("Cannot extend to "+ targetRouter.getNickname() + ": no ntor onion key known");
+            throw new TorException("Cannot extend to "+ SafeLogging.relay(targetRouter) + ": no ntor onion key known");
         }
         final CongestionControlParameters cc = congestionControlFor(targetRouter);
         final NTorCircuitExtender nce = new NTorCircuitExtender(this, targetRouter, cc, counterGaloisOnionFor(targetRouter, cc));
@@ -227,7 +228,7 @@ public class CircuitExtender {
 
     private void logProtocolViolation(String sourceName, Router targetRouter) {
         final String version = (targetRouter == null) ? "(none)" : targetRouter.getVersion();
-        final String targetName = (targetRouter == null) ? "(none)" : targetRouter.getNickname();
+        final String targetName = (targetRouter == null) ? "(none)" : SafeLogging.relay(targetRouter);
         logger.warn("Protocol error extending circuit from ("+ sourceName +") to ("+ targetName +") [version: "+ version +"]");
     }
 
@@ -236,7 +237,7 @@ public class CircuitExtender {
             return "(null)";
         }
         final Router router = node.getRouter();
-        return router.getNickname();
+        return SafeLogging.relay(router);
     }
 
 
@@ -248,7 +249,7 @@ public class CircuitExtender {
     public RelayCell receiveRelayResponse(int expectedCommand, Router extendTarget) {
         final RelayCell cell = circuit.receiveRelayCell();
         if(cell == null) {
-            final String target = (extendTarget == null) ? "" : (" extending to "+ extendTarget.getNickname());
+            final String target = (extendTarget == null) ? "" : (" extending to "+ SafeLogging.relay(extendTarget));
             throw noResponseException("waiting for "+ RelayCellImpl.commandToDescription(expectedCommand) + target);
         }
         final int command = cell.getRelayCommand();
@@ -259,7 +260,7 @@ public class CircuitExtender {
             if(code == Cell.ERROR_PROTOCOL) {
                     logProtocolViolation(source, extendTarget);
             }
-            throw new TorException("Error from ("+ source +") while extending to ("+ extendTarget.getNickname() + "): "+ msg);
+            throw new TorException("Error from ("+ source +") while extending to ("+ SafeLogging.relay(extendTarget) + "): "+ msg);
         } else if(command != expectedCommand) {
             final String expected = RelayCellImpl.commandToDescription(expectedCommand);
             final String received = RelayCellImpl.commandToDescription(command);
@@ -278,7 +279,7 @@ public class CircuitExtender {
         final CircuitNode node = cgo
                 ? CircuitNodeImpl.createCgoNode(r, circuit.getFinalCircuitNode(), keyMaterial)
                 : CircuitNodeImpl.createNode(r, circuit.getFinalCircuitNode(), keyMaterial, verifyDigest);
-        logger.debug("Adding new circuit node for "+ r.getNickname());
+        logger.debug("Adding new circuit node for "+ SafeLogging.relay(r));
         circuit.appendNode(node);
         return node;
     }

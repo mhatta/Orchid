@@ -10,6 +10,7 @@ import com.subgraph.orchid.crypto.TorMessageDigest;
 import com.subgraph.orchid.crypto.TorNTorKeyAgreement;
 import com.subgraph.orchid.crypto.TorNTorV3KeyAgreement;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.logging.SafeLogging;
 
 /**
  * Extends a circuit with RELAY_EXTEND2, with the ntor handshake or, when
@@ -61,7 +62,7 @@ public class NTorCircuitExtender {
 
     CircuitNode extendTo() {
         final byte[] onion = kex.createOnionSkin();
-        logger.debug("Extending circuit to "+ router.getNickname() + " with "+ handshakeName() + (cgo ? " (CGO)" : "") +" inside RELAY_EXTEND2");
+        logger.debug("Extending circuit to "+ SafeLogging.relay(router) + " with "+ handshakeName() + (cgo ? " (CGO)" : "") +" inside RELAY_EXTEND2");
         final RelayCell cell = createExtend2Cell(onion);
         extender.sendRelayCell(cell);
         final RelayCell response = extender.receiveRelayResponse(RelayCell.RELAY_EXTENDED2, router);
@@ -119,7 +120,7 @@ public class NTorCircuitExtender {
         final byte[] keyMaterial = new byte[keyMaterialSize(cgo)];
         final byte[] verifyDigest = new byte[TorMessageDigest.TOR_DIGEST_SIZE];
         if(!kex.deriveKeysFromHandshakeResponse(payload, keyMaterial, verifyDigest)) {
-            throw new TorException("Handshake with "+ router.getNickname() + " failed: bad authentication in RELAY_EXTENDED2");
+            throw new TorException("Handshake with "+ SafeLogging.relay(router) + " failed: bad authentication in RELAY_EXTENDED2");
         }
         final int sendmeInc = negotiatedSendmeIncrement(kex, congestionControl, router);
         checkCounterGaloisOnion(cgo, sendmeInc, router);
@@ -145,14 +146,14 @@ public class NTorCircuitExtender {
      */
     static void checkCounterGaloisOnion(boolean cgo, int sendmeInc, Router router) {
         if(cgo && sendmeInc == 0) {
-            throw new TorException("Relay "+ router.getNickname() +" accepted CGO but not congestion control");
+            throw new TorException("Relay "+ SafeLogging.relay(router) +" accepted CGO but not congestion control");
         }
     }
 
     static void enableCongestionControl(CircuitNode node, CongestionControlParameters params, int sendmeInc, Router router) {
         if(sendmeInc > 0) {
             ((CircuitNodeImpl) node).enableCongestionControl(params, sendmeInc);
-            logger.debug("Congestion control with "+ router.getNickname() +", SENDME every "+ sendmeInc +" cells"
+            logger.debug("Congestion control with "+ SafeLogging.relay(router) +", SENDME every "+ sendmeInc +" cells"
                     + (node.usesCounterGaloisOnion() ? ", relay cells with CGO" : ""));
         }
     }
@@ -170,11 +171,11 @@ public class NTorCircuitExtender {
         final byte[] message = ((TorNTorV3KeyAgreement) kex).getServerMessage();
         final int sendmeInc = CircuitExtensions.congestionControlSendmeInc(message);
         if(sendmeInc == 0) {
-            logger.debug(router.getNickname() +" did not turn congestion control on");
+            logger.debug(SafeLogging.relay(router) +" did not turn congestion control on");
             return 0;
         }
         if(!congestionControl.isAcceptableSendmeIncrement(sendmeInc)) {
-            throw new TorException("Relay "+ router.getNickname() +" asks for a SENDME every "+ sendmeInc
+            throw new TorException("Relay "+ SafeLogging.relay(router) +" asks for a SENDME every "+ sendmeInc
                     +" cells, too far from the consensus value "+ congestionControl.sendmeInc);
         }
         return sendmeInc;
