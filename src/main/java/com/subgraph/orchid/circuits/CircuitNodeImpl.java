@@ -327,13 +327,23 @@ public class CircuitNodeImpl implements CircuitNode {
 
 	public void waitForSendWindow() {
 		synchronized(windowLock) {
-			while(availableSendWindow() <= 0) {
+			while(availableSendWindow() <= 0 && !circuitClosed) {
 				try {
 					windowLock.wait();
 				} catch (InterruptedException e) {
 					throw new TorException("Thread interrupted while waiting for circuit send window");
 				}
 			}
+		}
+	}
+
+	/* The circuit closed: no SENDME will open the window (3.5.0) */
+	private boolean circuitClosed;
+
+	void stopWaitingForSendWindow() {
+		synchronized(windowLock) {
+			circuitClosed = true;
+			windowLock.notifyAll();
 		}
 	}
 

@@ -128,7 +128,7 @@ public class ConfluxTest {
 		relay.drain();
 	}
 
-	private static class Linked {
+	static class Linked {
 		final FakeRelay relayA = new FakeRelay(3);
 		final FakeRelay relayB = new FakeRelay(3);
 		final TestOwner owner = new TestOwner();
@@ -546,5 +546,75 @@ public class ConfluxTest {
 		new OpenExitStreamTask(circuit, request).run();
 		assertTrue(request.isCompleted());
 		org.easymock.EasyMock.verify(circuit);
+	}
+
+	/* The exit cannot have received anything yet */
+	@Test(timeout = 20000)
+	public void testLinkedThatCountsWhatWeDidNotSendClosesTheLeg() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final TestOwner owner = new TestOwner();
+		final ExitCircuitImpl leg = buildLeg(manager(), newSet(relay, owner), relay);
+		relay.sendBackward(EXIT, RelayCell.RELAY_COMMAND_CONFLUX_LINKED, 0, linkPayload(new byte[ConfluxCells.NONCE_LEN], 0, 1, 1));
+		relay.drain();
+		assertFalse(leg.isConnected());
+	}
+
+	/*
+	 * With bridges, choosing the path of a leg may wait for minutes.  The
+	 * threads that read connections must be able to close the set meanwhile.
+	 */
+	@Test(timeout = 20000)
+	public void testTheSetClosesWhileALegWaitsForItsPath() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final TestOwner owner = new TestOwner();
+		final ConfluxSet set = newSet(relay, owner);
+		final ExitCircuitImpl leg = new ExitCircuitImpl(manager(), relay.router(EXIT));
+		set.addLeg(leg);
+		final java.util.concurrent.CountDownLatch waiting = new java.util.concurrent.CountDownLatch(1);
+		final com.subgraph.orchid.circuits.path.CircuitPathChooser chooser =
+				createNiceMock(com.subgraph.orchid.circuits.path.CircuitPathChooser.class);
+		org.easymock.EasyMock.expect(chooser.choosePathForConfluxLeg(org.easymock.EasyMock.<com.subgraph.orchid.Router>anyObject(),
+				org.easymock.EasyMock.<java.util.Set<com.subgraph.orchid.Router>>anyObject(),
+				org.easymock.EasyMock.<java.util.Set<com.subgraph.orchid.Router>>anyObject())).andStubAnswer(() -> {
+			waiting.countDown();
+			new java.util.concurrent.CountDownLatch(1).await();
+			return null;
+		});
+		replay(chooser);
+		final Thread builder = new Thread(() -> {
+			try {
+				set.choosePath(chooser, leg);
+			} catch(Exception e) {
+				// interrupted
+			}
+		});
+		builder.start();
+		waiting.await();
+		final Thread reader = new Thread(() -> set.close("test"));
+		reader.setDaemon(true);
+		reader.start();
+		reader.join(5000);
+		assertFalse("close() waits for the path", reader.isAlive());
+		builder.interrupt();
+		builder.join();
+	}
+
+	/* Cells that arrive on a leg of a closed set are out of sequence: no stream gets them */
+	@Test(timeout = 20000)
+	public void testAClosedSetDeliversNothing() throws Exception {
+		final Linked l = new Linked();
+		final ExitCircuitImpl streams = l.streamLeg();
+		final StreamImpl stream = streams.createNewStream();
+		final java.lang.reflect.Field f = ConfluxSet.class.getDeclaredField("state");
+		f.setAccessible(true);
+		// Closed, its circuits not yet: between the two steps of close()
+		f.set(l.set, ConfluxSet.State.CLOSED);
+		l.relayOf(streams).sendBackward(EXIT, RelayCell.RELAY_DATA, stream.getStreamId(), new byte[10]);
+		l.relayOf(streams).drain();
+		assertEquals(0, stream.getInputStream().available());
+		// Nor is anything sent
+		streams.sendRelayCell(streams.createRelayCell(RelayCell.RELAY_COMMAND_XOFF, stream.getStreamId(), streams.getFinalCircuitNode()));
+		l.relayOf(streams).drain();
+		assertEquals(0, received(l.relayOf(streams), RelayCell.RELAY_COMMAND_XOFF).size());
 	}
 }

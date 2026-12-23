@@ -37,8 +37,11 @@ import com.subgraph.orchid.logging.Logger;
  * for the sending side (the leg in use and the sequence numbers sent);
  * <code>recvLock</code> for the receiving side, held while cells are
  * delivered to the streams, so that they are in order whatever thread
- * reads them.  No thread that holds <code>lock</code> takes sendLock or
- * recvLock, and none that holds sendLock takes recvLock.
+ * reads them; <code>pathLock</code> while a leg's path is chosen, which can
+ * wait for a bridge.  No thread that holds <code>lock</code> takes another
+ * of them or sends, none that holds sendLock takes recvLock, and none waits
+ * for recvLock that may have a lock of a circuit: under it cells go to
+ * streams, which takes the locks of their circuit and of sending.
  *
  * @since 3.5.0
  */
@@ -71,6 +74,7 @@ final class ConfluxSet {
 		volatile long linkSentNanos;
 		volatile long linkRttUsec;
 		volatile ConfluxCells.Link linked;
+		volatile boolean ackSent;
 		// sendLock
 		volatile long lastSeqSent;
 		// recvLock
@@ -111,11 +115,14 @@ final class ConfluxSet {
 	private final long createdAt = System.currentTimeMillis();
 
 	private final Object lock = new Object();
+	private final Object pathLock = new Object();
 	private final List<Leg> legs = new CopyOnWriteArrayList<Leg>();
 	private volatile State state = State.BUILDING;
 	private volatile ExitCircuitImpl streamLeg;
 	private int launches;
 	private volatile String closeReason;
+	private volatile boolean wasLinked;
+	private volatile boolean abandoned;
 
 	private final ReentrantLock sendLock = new ReentrantLock();
 	private volatile Leg currentLeg;
@@ -124,7 +131,7 @@ final class ConfluxSet {
 	private final Object windowSignal = new Object();
 	private long windowEpoch;
 
-	private final Object recvLock = new Object();
+	private final ReentrantLock recvLock = new ReentrantLock();
 	private long lastSeqDelivered;
 	private final PriorityQueue<Queued> outOfOrder = new PriorityQueue<Queued>();
 	private long outOfOrderBytes;
@@ -152,6 +159,16 @@ final class ConfluxSet {
 
 	boolean isLinked() {
 		return state == State.LINKED;
+	}
+
+	/* Whether the set is linked or was before it closed: its circuits carry no cells of streams but the set's */
+	boolean wasLinked() {
+		return wasLinked;
+	}
+
+	/* Whether it was closed because it was not wanted any more, rather than for a failure */
+	boolean isAbandoned() {
+		return abandoned;
 	}
 
 	boolean isClosed() {
@@ -248,7 +265,12 @@ final class ConfluxSet {
 	 * conflux_add_middles_to_exclude_list).
 	 */
 	List<Router> choosePath(CircuitPathChooser chooser, ExitCircuitImpl circuit) throws InterruptedException, PathSelectionFailedException {
-		synchronized(lock) {
+		/*
+		 * One leg at a time, so that each sees the relays of the others,
+		 * but without lock: with bridges the choice can wait for minutes,
+		 * and threads that read connections need lock to go on.
+		 */
+		synchronized(pathLock) {
 			final Set<Router> guards = new HashSet<Router>();
 			final Set<Router> middles = new HashSet<Router>();
 			for(Leg l: legs) {
@@ -308,6 +330,10 @@ final class ConfluxSet {
 		if(link == null || !link.hasNonce(nonce)) {
 			return false;
 		}
+		if(link.lastSeqnoRecv != 0) {
+			// More than we sent, which is nothing yet (as Tor 0.4.9.14, bug 41328)
+			return false;
+		}
 		final long rttUsec = Math.max(1, (System.nanoTime() - leg.linkSentNanos) / 1000);
 		if(rttUsec > MAX_LINK_RTT_MILLIS * 1000) {
 			logger.info("Conflux leg "+ circuit +" linked too slowly; replacing it");
@@ -320,8 +346,12 @@ final class ConfluxSet {
 			}
 			leg.linkRttUsec = rttUsec;
 			leg.linked = link;
-			sendLinkedAck(leg);
-			if(!allLinked()) {
+		}
+		// Not with lock held: a send that fails closes the circuit
+		sendLinkedAck(leg);
+		synchronized(lock) {
+			leg.ackSent = true;
+			if(state != State.BUILDING || !allLinked()) {
 				return true;
 			}
 			finishLinking(link);
@@ -340,7 +370,7 @@ final class ConfluxSet {
 		int n = 0;
 		for(Leg l: legs) {
 			if(l.alive) {
-				if(l.linked == null) {
+				if(!l.ackSent) {
 					return false;
 				}
 				n++;
@@ -368,6 +398,7 @@ final class ConfluxSet {
 				break;
 			}
 		}
+		wasLinked = true;
 		state = State.LINKED;
 		logger.debug("Conflux set to "+ exitRouter.getNickname() +" linked with "+ getLegCount() +" legs");
 	}
@@ -456,16 +487,34 @@ final class ConfluxSet {
 			toClose = new ArrayList<Leg>(legs);
 		}
 		logger.debug("Closing conflux set to "+ exitRouter.getNickname() +": "+ reason);
-		synchronized(recvLock) {
-			outOfOrder.clear();
-			outOfOrderBytes = 0;
-		}
+		clearQueueIfClosed();
 		wakeSenders();
 		for(Leg l: toClose) {
 			l.alive = false;
 			l.circuit.destroyCircuit();
 		}
 		owner.setClosed(this);
+	}
+
+	/* Close a set that is not needed any more */
+	void abandon(String reason) {
+		abandoned = true;
+		close(reason);
+	}
+
+	/*
+	 * Drop the cells of a closed set that wait for others.  Without waiting
+	 * for recvLock: whoever has it does this after letting it go.
+	 */
+	private void clearQueueIfClosed() {
+		if(state == State.CLOSED && recvLock.tryLock()) {
+			try {
+				outOfOrder.clear();
+				outOfOrderBytes = 0;
+			} finally {
+				recvLock.unlock();
+			}
+		}
 	}
 
 	/* Close the set if a leg's LINKED is late; true if it was */
@@ -495,6 +544,9 @@ final class ConfluxSet {
 		final boolean isData = cell.getRelayCommand() == RelayCell.RELAY_DATA;
 		while(true) {
 			if(state == State.CLOSED) {
+				if(!isData) {
+					return;		// its stream is closing too
+				}
 				throw new TorException("Conflux set closed: "+ closeReason);
 			}
 			final long epoch;
@@ -640,12 +692,14 @@ final class ConfluxSet {
 		if(relative < 0) {
 			return false;
 		}
-		synchronized(recvLock) {
+		recvLock.lock();
+		try {
 			final Leg leg = findLeg(circuit);
-			if(leg == null) {
-				return true;	// closed meanwhile
+			if(leg != null) {	// else closed meanwhile
+				leg.lastSeqRecv += relative;
 			}
-			leg.lastSeqRecv += relative;
+		} finally {
+			recvLock.unlock();
 		}
 		return true;
 	}
@@ -659,7 +713,8 @@ final class ConfluxSet {
 	 */
 	boolean receive(CircuitImpl circuit, RelayCell cell) {
 		String fail = null;
-		synchronized(recvLock) {
+		recvLock.lock();
+		try {
 			final Leg leg = findLeg(circuit);
 			if(leg == null || state == State.CLOSED) {
 				return true;
@@ -677,6 +732,9 @@ final class ConfluxSet {
 				outOfOrder.add(new Queued(leg.lastSeqRecv, cell));
 				outOfOrderBytes += QUEUED_CELL_COST;
 			}
+		} finally {
+			recvLock.unlock();
+			clearQueueIfClosed();
 		}
 		if(fail != null) {
 			logger.warn("Closing conflux set to "+ exitRouter.getNickname() +": "+ fail);
@@ -711,14 +769,20 @@ final class ConfluxSet {
 
 	/* For tests */
 	long getLastSeqDelivered() {
-		synchronized(recvLock) {
+		recvLock.lock();
+		try {
 			return lastSeqDelivered;
+		} finally {
+			recvLock.unlock();
 		}
 	}
 
 	int getOutOfOrderCount() {
-		synchronized(recvLock) {
+		recvLock.lock();
+		try {
 			return outOfOrder.size();
+		} finally {
+			recvLock.unlock();
 		}
 	}
 

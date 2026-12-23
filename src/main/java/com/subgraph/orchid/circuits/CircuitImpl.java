@@ -225,7 +225,7 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         if(c != null && c.isSecondary(this)) {
             // The set ends with the leg of its streams; one not yet linked will never carry any
             if(!c.isLinked()) {
-                c.close("retired");
+                c.abandon("retired");
             }
             return;
         }
@@ -384,6 +384,15 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         return io;
     }
 
+    boolean isClosedOnOurSide() {
+        return io != null && io.isClosedOnOurSide();
+    }
+
+    /* Whether the circuit was open and is closed: nothing more can be sent on it */
+    boolean isClosedForSending() {
+        return io != null && io.isClosed();
+    }
+
     String getDestroyReason() {
         return (io == null) ? null : io.getDestroyReason();
     }
@@ -430,7 +439,7 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     void destroyForResourceLimit(String reason) {
         if(io != null) {
             io.sendDestroyCell(Cell.ERROR_RESOURCELIMIT);
-            io.destroyCircuit(reason);
+            io.destroyCircuit(reason, true);
         }
         if(circuitManager != null) {
             circuitManager.removeActiveCircuit(this);

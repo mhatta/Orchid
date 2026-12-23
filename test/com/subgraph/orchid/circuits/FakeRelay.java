@@ -547,7 +547,13 @@ class FakeRelay implements Connection {
 		return false;
 	}
 
-	public void sendCell(Cell cell) {
+	/* The connection fails: every cell sent on it does, as after the link broke */
+	volatile boolean broken;
+
+	public void sendCell(Cell cell) throws com.subgraph.orchid.ConnectionIOException {
+		if(broken) {
+			throw new com.subgraph.orchid.ConnectionIOException("broken");
+		}
 		pending.incrementAndGet();
 		queue.add(cell);
 	}

@@ -312,6 +312,10 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
     }
 
+    boolean isCircuitClosed() {
+        return circuit.isClosedForSending();
+    }
+
     /** Whether the stream was closed; for the receive budget. */
     boolean isClosedStream() {
         return isClosed;
@@ -497,6 +501,10 @@ public class StreamImpl implements Stream, DashboardRenderable {
         logger.debug("Closing stream "+ this);
 
         synchronized(windowLock) {
+            if(isClosed) {
+                // Another thread was first; it does the rest
+                return;
+            }
             isClosed = true;
             windowLock.notifyAll();
         }
@@ -516,6 +524,17 @@ public class StreamImpl implements Stream, DashboardRenderable {
             final RelayCell cell = new RelayCellImpl(circuit.getFinalCircuitNode(), circuit.getCircuitId(), streamId, RelayCell.RELAY_END);
             cell.putByte(RelayCell.REASON_DONE);
             circuit.sendRelayCellToFinalNode(cell);
+        }
+    }
+
+    /*
+     * The circuit closed: wake a thread that waits to send on the stream,
+     * even if the application has closed the stream and waits to send the
+     * last of its data.
+     */
+    void circuitClosed() {
+        synchronized(windowLock) {
+            windowLock.notifyAll();
         }
     }
 
@@ -685,7 +704,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
                 }
                 decrement = false;
             }
-            while(!flowControl && packageWindow == 0) {
+            while(!flowControl && packageWindow == 0 && !circuit.isClosedForSending()) {
                 try {
                     windowLock.wait();
                 } catch (InterruptedException e) {

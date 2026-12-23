@@ -51,7 +51,11 @@ public class CircuitIO implements DashboardRenderable {
     private final ReentrantLock relaySendLock = Threading.lock("relaySend");
 
     private boolean isMarkedForClose;
-    private boolean isClosed;
+    /* Set once, with streamLock held; read without it by threads that wait to send */
+    private volatile boolean isClosed;
+    /* Closed by Orchid itself or with its connection, not by what a relay sent (3.5.0) */
+    private volatile boolean closedOnOurSide;
+    private final java.util.concurrent.atomic.AtomicBoolean closingLater = new java.util.concurrent.atomic.AtomicBoolean();
 
     /*
      * The replies the circuit is waiting for.  A relay may answer only a
@@ -117,6 +121,19 @@ public class CircuitIO implements DashboardRenderable {
      */
     String getDestroyReason() {
         return destroyReason;
+    }
+
+    /* Whether the circuit is closed, by whichever side */
+    boolean isClosed() {
+        return isClosed;
+    }
+
+    /*
+     * Whether it was closed by us, or with its connection, rather than for
+     * something a relay sent on it: no failing of the guard's (3.5.0).
+     */
+    boolean isClosedOnOurSide() {
+        return isClosed && closedOnOurSide;
     }
 
     /*
@@ -464,7 +481,8 @@ public class CircuitIO implements DashboardRenderable {
      */
     private void processRelayDataCell(RelayCell cell) {
         final ConfluxSet conflux = circuit.getConflux();
-        if(conflux != null && conflux.isLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
+        if(conflux != null && conflux.wasLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
+            // Also once the set is closed, which then drops it: out of sequence, it is no use to a stream
             processConfluxStreamCell(conflux, cell);
             return;
         }
@@ -625,7 +643,7 @@ public class CircuitIO implements DashboardRenderable {
      */
     void sendRelayCellTo(RelayCell cell, CircuitNode targetNode) {
         final ConfluxSet conflux = circuit.getConflux();
-        if(conflux != null && conflux.isLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
+        if(conflux != null && conflux.wasLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
             // A cell of a stream on a conflux set goes by the leg the set chooses (3.5.0)
             conflux.send(cell);
             return;
@@ -639,6 +657,10 @@ public class CircuitIO implements DashboardRenderable {
         while(true) {
             if(isData) {
                 targetNode.waitForSendWindow();
+                if(isClosed) {
+                    // The window was opened to let us go: see destroyCircuit()
+                    return;
+                }
             }
             relaySendLock.lock();
             try {
@@ -720,8 +742,31 @@ public class CircuitIO implements DashboardRenderable {
             status.updateDirtyTimestamp();
             connection.sendCell(cell);
         } catch (ConnectionIOException e) {
-            destroyCircuit();
+            if(relaySendLock.isHeldByCurrentThread()) {
+                destroyCircuitLater();
+            } else {
+                destroyCircuit();
+            }
         }
+    }
+
+    /*
+     * On a thread of its own: the one that failed to send a relay cell has
+     * relaySendLock, and may have a conflux set's sending lock and a
+     * stream's lock too, which closing the streams of the circuit needs
+     * while their threads wait to send (3.5.0).
+     */
+    private void destroyCircuitLater() {
+        if(isClosed || !closingLater.compareAndSet(false, true)) {
+            return;
+        }
+        final Thread t = new Thread(new Runnable() {
+            public void run() {
+                destroyCircuit();
+            }
+        }, "Orchid circuit close");
+        t.setDaemon(true);
+        t.start();
     }
 
     void markForClose() {
@@ -754,6 +799,7 @@ public class CircuitIO implements DashboardRenderable {
         logger.debug("Closing circuit "+ circuit);
         sendDestroyCell(Cell.ERROR_NONE);
         connection.removeCircuit(circuit);
+        closedOnOurSide = true;
         circuit.setStateDestroyed();
         isClosed = true;
     }
@@ -827,25 +873,47 @@ public class CircuitIO implements DashboardRenderable {
     }
 
     void destroyCircuit() {
-        destroyCircuit("closed");
+        destroyCircuit("closed", true);
     }
 
     void destroyCircuit(String reason) {
+        destroyCircuit(reason, false);
+    }
+
+    /*
+     * The streams are closed without streamLock held, and after the threads
+     * that wait to send on the circuit have been woken (3.5.0).  A thread
+     * that writes to a stream has the lock of its output stream, which
+     * closing the stream needs: while it waited for a window that would
+     * never open again, the thread that closed the circuit, often the one
+     * that reads the connection to the guard, waited for it for ever.
+     */
+    void destroyCircuit(String reason, boolean onOurSide) {
+        final List<StreamImpl> streams;
         streamLock.lock();
         try {
             if(isClosed) {
                 return;
             }
             destroyReason = reason;
-            circuit.setStateDestroyed();
-            connection.removeCircuit(circuit);
-            final List<StreamImpl> tmpList = new ArrayList<StreamImpl>(streamMap.values());
-            for(StreamImpl s: tmpList) {
-                s.close();
-            }
+            closedOnOurSide = onOurSide;
             isClosed = true;
+            streams = new ArrayList<StreamImpl>(streamMap.values());
         } finally {
             streamLock.unlock();
+        }
+        circuit.setStateDestroyed();
+        connection.removeCircuit(circuit);
+        for(CircuitNode node: circuit.getNodeList()) {
+            if(node instanceof CircuitNodeImpl) {
+                ((CircuitNodeImpl) node).stopWaitingForSendWindow();
+            }
+        }
+        for(StreamImpl s: streams) {
+            s.circuitClosed();
+        }
+        for(StreamImpl s: streams) {
+            s.close();
         }
         offerSentinel(controlCellResponseQueue, DESTROYED_CONTROL_CELL);
         offerSentinel(relayCellResponseQueue, DESTROYED_RELAY_CELL);
