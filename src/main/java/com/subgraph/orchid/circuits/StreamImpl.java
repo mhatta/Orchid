@@ -500,6 +500,10 @@ public class StreamImpl implements Stream, DashboardRenderable {
             isClosed = true;
             windowLock.notifyAll();
         }
+        synchronized(waitConnectLock) {
+            // A thread waiting for CONNECTED or RESOLVED gives up at once (3.5.0)
+            waitConnectLock.notifyAll();
+        }
         inputStream.close();
         outputStream.close();
         noteUnread(0);
@@ -579,6 +583,9 @@ public class StreamImpl implements Stream, DashboardRenderable {
                     if(relayEndReceived) {
                         throw new StreamConnectFailedException(relayEndReason);
                     }
+                    if(isClosed) {
+                        throw StreamConnectFailedException.circuitClosed();
+                    }
                     if(elapsed >= timeout) {
                         throw new TimeoutException();
                     }
@@ -628,6 +635,14 @@ public class StreamImpl implements Stream, DashboardRenderable {
             while(!relayConnectedReceived) {
                 if(relayEndReceived) {
                     throw new StreamConnectFailedException(relayEndReason);
+                }
+                /*
+                 * Closed without RELAY_END: the circuit was destroyed (or the
+                 * stream closed).  Before 3.5.0 the wait went on until the
+                 * timeout, 10 to 20 seconds, for an answer that could not come.
+                 */
+                if(isClosed) {
+                    throw StreamConnectFailedException.circuitClosed();
                 }
                 if(elapsed >= timeout) {
                     throw new TimeoutException();

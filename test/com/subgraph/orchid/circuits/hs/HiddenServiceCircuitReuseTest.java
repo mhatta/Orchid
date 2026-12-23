@@ -111,7 +111,8 @@ public class HiddenServiceCircuitReuseTest {
 		expect(dying.isMarkedForClose()).andStubReturn(false);
 		expect(dying.isConnected()).andReturn(true);      // still alive when picked from the cache
 		expect(dying.isConnected()).andStubReturn(false); // gone when the stream fails
-		expect(dying.openStream(80, 20000)).andThrow(new StreamConnectFailedException(0));
+		// No RELAY_END: the circuit closed under the stream
+		expect(dying.openStream(80, 20000)).andThrow(StreamConnectFailedException.circuitClosed());
 		dying.markForClose();
 		replay(dying);
 		hs.setCircuit(dying);

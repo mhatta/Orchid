@@ -106,7 +106,8 @@ public class HiddenServiceManager {
             try {
                 return circuit.openStream(port, Math.min(HS_STREAM_TIMEOUT, remainingMillis(deadline)));
             } catch (StreamConnectFailedException e) {
-                if(!circuit.isConnected() && attempt == 0) {
+                // Only when no answer came: a RELAY_END is the service's answer, retried or not
+                if(e.isCircuitClosed() && attempt == 0) {
                     discard(hs, circuit);
                     continue;
                 }
