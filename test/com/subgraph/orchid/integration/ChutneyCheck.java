@@ -111,6 +111,7 @@ public final class ChutneyCheck {
 			checkStreamOptions(client, echo.port(), readExitFingerprints(new File(args[0])));
 			if(onion != null) {
 				check("onion service", echoThroughOnionService(client, onion));
+				checkProofOfWork(onion);
 			} else {
 				log("no onion service in the network");
 			}
@@ -171,6 +172,59 @@ public final class ChutneyCheck {
 		}
 		check("threads ended (obfs4 client)", client.awaitTermination(0, TimeUnit.SECONDS));
 		return true;
+	}
+
+	/*
+	 * Proof of work (3.5.0): the service has HiddenServicePoWDefensesEnabled
+	 * (run.sh), so its descriptor has pow-params, at effort 0 without an
+	 * attack.  A client made to solve at effort 200 (a testing property,
+	 * honoured on a test network only) with the Java solver of orchid-pow
+	 * must reach the service: Tor's service checks a proof it is sent, and
+	 * drops the introduction if it is wrong.
+	 */
+	private static boolean checkProofOfWork(String onion) throws Exception {
+		final com.subgraph.orchid.pow.PowSolver equix;
+		try {
+			equix = (com.subgraph.orchid.pow.PowSolver) Class.forName("com.subgraph.orchid.equix.EquiXPowSolver").newInstance();
+		} catch(ClassNotFoundException e) {
+			log("no orchid-pow on the class path: proof of work not checked");
+			return true;
+		}
+		final int[] solved = new int[1];
+		final long[] millis = new long[1];
+		System.setProperty("com.subgraph.orchid.testing.powEffort", "200");
+		final File data = File.createTempFile("orchid-chutney-pow", "");
+		data.delete();
+		final TorClient client = new TorClient();
+		boolean ok = false;
+		try {
+			final TorConfig config = client.getConfig();
+			config.setDataDirectory(data);
+			config.setEnforceDistinctSubnets(false);
+			config.setClientRejectInternalAddress(false);
+			config.setSafeLogging(false);
+			config.setTestingTorNetwork(true);
+			config.setOnionServicePowSolver(new com.subgraph.orchid.pow.PowSolver() {
+				public String getName() { return equix.getName(); }
+				public boolean supports(String type) { return equix.supports(type); }
+				public com.subgraph.orchid.pow.PowSolution solve(com.subgraph.orchid.pow.PowPuzzle p) throws InterruptedException {
+					final long t0 = System.nanoTime();
+					final com.subgraph.orchid.pow.PowSolution s = equix.solve(p);
+					millis[0] = (System.nanoTime() - t0) / 1000000;
+					solved[0]++;
+					return s;
+				}
+			});
+			client.start();
+			client.waitUntilReady(BOOTSTRAP_TIMEOUT_MS);
+			ok = echoThroughOnionService(client, onion);
+			log("proof of work: "+ solved[0] +" puzzle(s) solved at effort 200, the last in "+ millis[0] +" ms");
+			check("onion service with proof of work", ok && solved[0] > 0);
+		} finally {
+			System.clearProperty("com.subgraph.orchid.testing.powEffort");
+			client.close();
+		}
+		return ok && solved[0] > 0;
 	}
 
 	/*

@@ -142,4 +142,27 @@ public class HSV3IntroductionProcessorTest {
 		assertEquals(0, with[22]);			// EXT_FIELD_LEN
 		assertArrayEquals(Arrays.copyOfRange(without, 21, without.length), Arrays.copyOfRange(with, 23, with.length));
 	}
+
+	/* 3.5.0: the PoW extension after the congestion control request, as Tor */
+	@Test
+	public void testPowExtension() {
+		final byte[] cookie = new byte[20];
+		final byte[] key = new byte[32];
+		final List<LinkSpecifier> specs = Arrays.asList(LinkSpecifier.ipv4(IPv4Address.createFromString("192.0.2.1"), 443));
+		final byte[] pow = new byte[41];
+		pow[0] = 1;
+		final byte[] without = HSV3IntroductionProcessor.buildPlaintext(cookie, key, specs, true);
+		final byte[] with = HSV3IntroductionProcessor.buildPlaintext(cookie, key, specs, true, pow);
+		assertEquals(without.length + 2 + 41, with.length);
+		assertEquals(2, with[20]);			// N_EXTENSIONS
+		assertEquals(1, with[21]);			// congestion control request
+		assertEquals(0, with[22]);
+		assertEquals(2, with[23]);			// PoW
+		assertEquals(41, with[24]);
+		assertEquals(1, with[25]);			// version
+		assertArrayEquals(Arrays.copyOfRange(without, 23, without.length), Arrays.copyOfRange(with, 23 + 2 + 41, with.length));
+		final byte[] alone = HSV3IntroductionProcessor.buildPlaintext(cookie, key, specs, false, pow);
+		assertEquals(1, alone[20]);
+		assertEquals(2, alone[21]);
+	}
 }

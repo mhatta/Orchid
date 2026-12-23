@@ -192,6 +192,8 @@ public final class TorConfigProperties {
                 c -> bool(c.getClientUseIPv6())),
         option("ClientPreferIPv6ORPort", "For relays with both families: 1 chooses IPv6, auto and 0 choose IPv4.",
                 c -> autoBool(c.getClientPreferIPv6ORPort())),
+        option("OnionServicePowMaxEffort", "The highest proof-of-work effort solved for an onion service (0: never).",
+                c -> Integer.toString(c.getOnionServicePowMaxEffort())),
         option("DormantClientTimeout", "How long without use before Orchid becomes dormant.",
                 c -> interval(c.getDormantClientTimeout())),
         option("DormantTimeoutEnabled", "Become dormant after DormantClientTimeout without use.",
@@ -549,6 +551,9 @@ public final class TorConfigProperties {
             return true;
         case "testingtornetwork":
             c.setTestingTorNetwork(bool(v));
+            return true;
+        case "onionservicepowmaxeffort":
+            c.setOnionServicePowMaxEffort(integer(v));
             return true;
         case "geoipfile":
             c.setGeoipFile(v.isEmpty() ? null : new java.io.File(v));

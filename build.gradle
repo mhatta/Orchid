@@ -375,8 +375,11 @@ tasks.register('centralBundle', Zip) {
 tasks.register('chutneyCheck', JavaExec) {
     group = 'verification'
     description = 'Runs Orchid against a running chutney network (-Pchutney.nodes=DIR).'
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
+    dependsOn testClasses, ':orchid-pow:classes'
+    // With orchid-pow, so that the check can solve the onion service's puzzle
+    classpath = sourceSets.test.runtimeClasspath + files(
+            project(':orchid-pow').layout.buildDirectory.dir('classes/java/main'),
+            project(':orchid-pow').layout.buildDirectory.dir('resources/main'))
     mainClass = 'com.subgraph.orchid.integration.ChutneyCheck'
     args = [project.findProperty('chutney.nodes') ?: 'chutney/net/nodes']
     // -Pchutney.logLevel=DEBUG for Orchid's debug messages

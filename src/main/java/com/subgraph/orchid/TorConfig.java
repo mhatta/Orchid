@@ -485,6 +485,45 @@ public interface TorConfig {
 	}
 
 	/**
+	 * The highest effort Orchid solves an onion service's client puzzle at
+	 * (proof of work, proposal 327).  A service asks for an effort in its
+	 * descriptor, and Orchid raises it after failed introductions, as Tor:
+	 * doubling from 8 up to 1000, then by half, up to this limit; a larger
+	 * request is solved at this limit.  0 never solves a puzzle.  The
+	 * default is Tor's, 10000 (CLIENT_MAX_POW_EFFORT): about 80 seconds of
+	 * one desktop core with the Java solver.  A puzzle is solved only with
+	 * a solver ({@link #getOnionServicePowSolver()}).  The default
+	 * implementation returns 10000.
+	 *
+	 * @since 3.5.0
+	 */
+	default int getOnionServicePowMaxEffort() {
+		return 10000;
+	}
+
+	/** See {@link #getOnionServicePowMaxEffort()}.  The default implementation throws UnsupportedOperationException. */
+	default void setOnionServicePowMaxEffort(int effort) {
+		throw new UnsupportedOperationException("setOnionServicePowMaxEffort");
+	}
+
+	/**
+	 * The solver of onion service puzzles, or null (the default) for the
+	 * one found on the class path, if any: see
+	 * {@link com.subgraph.orchid.pow.PowSolver}.  The default implementation
+	 * returns null.
+	 *
+	 * @since 3.5.0
+	 */
+	default com.subgraph.orchid.pow.PowSolver getOnionServicePowSolver() {
+		return null;
+	}
+
+	/** See {@link #getOnionServicePowSolver()}.  The default implementation throws UnsupportedOperationException. */
+	default void setOnionServicePowSolver(com.subgraph.orchid.pow.PowSolver solver) {
+		throw new UnsupportedOperationException("setOnionServicePowSolver");
+	}
+
+	/**
 	 * Whether the client is on a Tor test network (Tor's TestingTorNetwork,
 	 * as chutney sets it), with directory authorities of its own (see
 	 * {@link ApplicationProperties#setTrustedDirectoryAuthorities(String[])}).

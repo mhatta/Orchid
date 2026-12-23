@@ -74,19 +74,34 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         final HSV3IntroductionPoint ip = introductionProcessor.getIntroductionPoint();
         final HSNtorKeyAgreement kex = new HSNtorKeyAgreement(ip.getAuthKey(), ip.getEncKey(), hiddenService.getSubcredential());
 
+        // Both circuits are ready: solve the service's puzzle, if it has one (3.5.0)
+        final byte[] pow;
+        try {
+            pow = HSV3ProofOfWork.solveFor(serviceDescriptor, hiddenService.getIntroductionFailures(), hiddenService.getConfig(), logServiceName());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            introductionProcessor.markCircuitForClose(false);
+            rendezvous.markForClose();
+            return null;
+        }
+
         logger.debug("Sending INTRODUCE1 for "+ logServiceName());
-        final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter, congestionControl != null);
+        final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter, congestionControl != null, pow);
         introductionProcessor.markCircuitForClose(icResult);
         if(!icResult) {
+            hiddenService.noteIntroductionFailed();
             rendezvous.markForClose();
             return null;
         }
         logger.debug("Processing RENDEZVOUS2 for "+ logServiceName());
         final HiddenServiceCircuit hsc = rp.processRendezvous2(kex, congestionControl, serviceDescriptor.getFlowControlSendmeIncrement());
         if(hsc == null) {
+            // No RENDEZVOUS2: the service did not answer, as a service under attack does to the requests it drops
+            hiddenService.noteIntroductionFailed();
             rendezvous.markForClose();
             return null;
         }
+        hiddenService.noteIntroductionSucceeded();
         logger.debug("Rendezvous circuit opened for "+ logServiceName() +", "+ describeCongestionControl(congestionControl));
         return hsc;
     }

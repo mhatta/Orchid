@@ -45,6 +45,8 @@ public class HSV3IntroductionProcessor {
 	static final int ONION_KEY_TYPE_NTOR = 1;
 	/** The congestion control request in the encrypted part of INTRODUCE1 (proposal 324, 9.2). */
 	static final int EXT_CONGESTION_CONTROL_REQUEST = 1;
+	/** The proof of work in the encrypted part of INTRODUCE1 (hspow-spec, 3.5.0). */
+	static final int EXT_POW = 2;
 	/** C Tor pads the (unencrypted) INTRODUCE1 header plus plaintext to at least this many bytes. */
 	static final int INTRODUCE1_MIN_SIZE = 246;
 
@@ -86,8 +88,16 @@ public class HSV3IntroductionProcessor {
 	 *        324, section 9.2, in the encrypted part).
 	 */
 	boolean sendIntroduce(HSNtorKeyAgreement kex, byte[] rendezvousCookie, Router rendezvousRouter, boolean congestionControl) {
+		return sendIntroduce(kex, rendezvousCookie, rendezvousRouter, congestionControl, null);
+	}
+
+	/**
+	 * @param powExtension the body of the PoW extension (type 2) for the
+	 *        encrypted part, or null (3.5.0)
+	 */
+	boolean sendIntroduce(HSNtorKeyAgreement kex, byte[] rendezvousCookie, Router rendezvousRouter, boolean congestionControl, byte[] powExtension) {
 		final byte[] body = buildIntroduce1Body(kex, rendezvousCookie, rendezvousRouter.getNTorOnionKey(),
-				LinkSpecifier.forRouter(rendezvousRouter), congestionControl);
+				LinkSpecifier.forRouter(rendezvousRouter), congestionControl, powExtension);
 		final RelayCell introduceCell = introductionCircuit.createRelayCell(RelayCell.RELAY_COMMAND_INTRODUCE1, 0, introductionCircuit.getFinalCircuitNode());
 		if(body.length > introduceCell.cellBytesRemaining()) {
 			logger.warn("INTRODUCE1 body too large for a relay cell: "+ body.length);
@@ -157,8 +167,12 @@ public class HSV3IntroductionProcessor {
 	}
 
 	byte[] buildIntroduce1Body(HSNtorKeyAgreement kex, byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers, boolean congestionControl) {
+		return buildIntroduce1Body(kex, rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, congestionControl, null);
+	}
+
+	byte[] buildIntroduce1Body(HSNtorKeyAgreement kex, byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers, boolean congestionControl, byte[] powExtension) {
 		final byte[] header = buildHeader();
-		byte[] plaintext = buildPlaintext(rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, congestionControl);
+		byte[] plaintext = buildPlaintext(rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, congestionControl, powExtension);
 		if(header.length + plaintext.length < INTRODUCE1_MIN_SIZE) {
 			final byte[] padded = new byte[INTRODUCE1_MIN_SIZE - header.length];
 			System.arraycopy(plaintext, 0, padded, 0, plaintext.length);
@@ -187,14 +201,26 @@ public class HSV3IntroductionProcessor {
 	}
 
 	static byte[] buildPlaintext(byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers, boolean congestionControl) {
+		return buildPlaintext(rendezvousCookie, rendezvousOnionKey, rendezvousLinkSpecifiers, congestionControl, null);
+	}
+
+	/*
+	 * The extensions of the encrypted part, in Tor's order
+	 * (introduce1_set_encrypted()): the congestion control request, then
+	 * the proof of work (hspow-spec, 3.5.0).
+	 */
+	static byte[] buildPlaintext(byte[] rendezvousCookie, byte[] rendezvousOnionKey, List<LinkSpecifier> rendezvousLinkSpecifiers, boolean congestionControl, byte[] powExtension) {
 		final ByteArrayOutputStream out = new ByteArrayOutputStream();
 		out.write(rendezvousCookie, 0, rendezvousCookie.length);
+		out.write((congestionControl ? 1 : 0) + (powExtension != null ? 1 : 0)); // N_EXTENSIONS
 		if(congestionControl) {
-			out.write(1); // N_EXTENSIONS
 			out.write(EXT_CONGESTION_CONTROL_REQUEST);
 			out.write(0); // EXT_FIELD_LEN: no body
-		} else {
-			out.write(0); // N_EXTENSIONS
+		}
+		if(powExtension != null) {
+			out.write(EXT_POW);
+			out.write(powExtension.length);
+			out.write(powExtension, 0, powExtension.length);
 		}
 		out.write(ONION_KEY_TYPE_NTOR);
 		out.write((rendezvousOnionKey.length >> 8) & 0xFF);

@@ -58,6 +58,23 @@ public final class HSV3Descriptor {
 		return revisionCounter;
 	}
 
+	private volatile HSV3PowParams powParams;
+	private volatile byte[] blindedPublicKey;
+
+	/* 3.5.0: the "pow-params v1" line, or null, and the blinded key the descriptor was fetched with (the puzzle's id) */
+	void setPowParams(HSV3PowParams params, byte[] blindedKey) {
+		this.powParams = params;
+		this.blindedPublicKey = (blindedKey == null) ? null : blindedKey.clone();
+	}
+
+	HSV3PowParams getPowParams() {
+		return powParams;
+	}
+
+	byte[] getBlindedPublicKey() {
+		return (blindedPublicKey == null) ? null : blindedPublicKey.clone();
+	}
+
 	void setFlowControl(ProtocolVersions versions, int sendmeInc) {
 		this.flowControlVersions = versions;
 		this.flowControlSendmeInc = sendmeInc;

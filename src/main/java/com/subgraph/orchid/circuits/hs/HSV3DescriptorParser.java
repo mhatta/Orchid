@@ -219,6 +219,7 @@ public final class HSV3DescriptorParser {
 		boolean singleOnion = false;
 		ProtocolVersions flowControl = null;
 		int flowControlSendmeInc = 0;
+		HSV3PowParams powParams = null;
 		final List<HSV3IntroductionPoint> introPoints = new ArrayList<HSV3IntroductionPoint>();
 		int i = 1;
 		while(i < items.size() && !"introduction-point".equals(items.get(i).keyword)) {
@@ -235,8 +236,14 @@ public final class HSV3DescriptorParser {
 				}
 				flowControlSendmeInc = parseSendmeIncrement(item.args.get(1));
 				flowControl = ProtocolVersions.parse(ProtocolVersions.FLOW_CTRL +"="+ item.args.get(0));
+			} else if("pow-params".equals(item.keyword) && !item.args.isEmpty() && "v1".equals(item.args.get(0))) {
+				/* hspow-spec: a second v1 line makes the descriptor invalid, as in Tor; other types are skipped */
+				if(powParams != null) {
+					throw new TorParsingException("Duplicate v1 PoW entries in descriptor");
+				}
+				powParams = HSV3PowParams.parseV1(item.args);
 			}
-			/* pow-params, proto and unknown lines are ignored */
+			/* proto and unknown lines are ignored */
 			i++;
 		}
 		while(i < items.size()) {
@@ -257,6 +264,7 @@ public final class HSV3DescriptorParser {
 		if(flowControl != null) {
 			descriptor.setFlowControl(flowControl, flowControlSendmeInc);
 		}
+		descriptor.setPowParams(powParams, blindedPublicKey);
 		return descriptor;
 	}
 

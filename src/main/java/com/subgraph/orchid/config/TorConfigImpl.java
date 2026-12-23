@@ -558,6 +558,32 @@ public class TorConfigImpl implements TorConfig {
         clientUseIPv6 = value;
     }
 
+    private volatile int onionServicePowMaxEffort = 10000;
+    private volatile com.subgraph.orchid.pow.PowSolver onionServicePowSolver;
+
+    @Override
+    public int getOnionServicePowMaxEffort() {
+        return onionServicePowMaxEffort;
+    }
+
+    @Override
+    public void setOnionServicePowMaxEffort(int effort) {
+        if(effort < 0) {
+            throw new IllegalArgumentException("OnionServicePowMaxEffort must be 0 or more");
+        }
+        onionServicePowMaxEffort = effort;
+    }
+
+    @Override
+    public com.subgraph.orchid.pow.PowSolver getOnionServicePowSolver() {
+        return onionServicePowSolver;
+    }
+
+    @Override
+    public void setOnionServicePowSolver(com.subgraph.orchid.pow.PowSolver solver) {
+        onionServicePowSolver = solver;
+    }
+
     @Override
     public AutoBoolValue getClientPreferIPv6ORPort() {
         return clientPreferIPv6ORPort;

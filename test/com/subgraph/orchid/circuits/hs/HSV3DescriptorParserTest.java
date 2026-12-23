@@ -176,6 +176,33 @@ public class HSV3DescriptorParserTest {
 		}
 	}
 
+	/* 3.5.0: hspow-spec, the "pow-params v1" line */
+	@Test
+	public void testPowParams() {
+		final HSV3DescriptorParser parser = new HSV3DescriptorParser(new byte[32], new byte[32], null, NOW, TP);
+		assertEquals(null, parser.parseInnerLayer(inner(""), 180, null, 1, new byte[32]).getPowParams());
+		final String seed = "hvsKz0kyzaRNu0USgvQVR5Ri3RDLl/9efo4qU8N2en8=";	// 86fb0acf...
+		final HSV3Descriptor d = parser.parseInnerLayer(inner("pow-params v1 "+ seed +" 250 2026-12-31T23:59:59\n"), 180, null, 1, new byte[32]);
+		final HSV3PowParams p = d.getPowParams();
+		assertEquals(250, p.getSuggestedEffort());
+		assertEquals(1798761599L, p.getExpirationSeconds());
+		assertEquals((byte) 0x86, p.getSeed()[0]);
+		assertEquals(32, d.getBlindedPublicKey().length);
+		// Without padding, an effort of 2^32-1, other types skipped
+		assertEquals(4294967295L, parser.parseInnerLayer(inner("pow-params v2 x\npow-params v1 "+ seed.replace("=", "") +" 4294967295 2030-01-01T00:00:00\n"),
+				180, null, 1, new byte[32]).getPowParams().getSuggestedEffort());
+		for(String bad: new String[] { "pow-params v1 "+ seed +" 250\n", "pow-params v1 AAAA 250 2026-12-31T23:59:59\n",
+				"pow-params v1 "+ seed +" -1 2026-12-31T23:59:59\n", "pow-params v1 "+ seed +" 4294967296 2026-12-31T23:59:59\n",
+				"pow-params v1 "+ seed +" 250 2026-12-31 23:59:59\n", "pow-params v1 "+ seed +" 250 2026-13-01T00:00:00\n",
+				"pow-params v1 "+ seed +" 1 2026-12-31T23:59:59\npow-params v1 "+ seed +" 2 2026-12-31T23:59:59\n" }) {
+			try {
+				parser.parseInnerLayer(inner(bad), 180, null, 1, new byte[32]);
+				fail("accepted: "+ bad);
+			} catch(TorParsingException expected) {
+			}
+		}
+	}
+
 	private static byte[] inner(String lines) {
 		return ("create2-formats 2\n"+ lines).getBytes(HSV3TestServiceEncoder.ASCII);
 	}

@@ -36,6 +36,12 @@ if [ "${CHUTNEY_IPV4_ONLY:-0}" = 1 ]; then
     # Not "DirPort 0" (a bridge has none)
     sed -i -E 's/^(OrPort|DirPort) ([1-9][0-9]*)$/\1 127.0.0.1:\2/' net/nodes/*/torrc
 fi
+# The onion service asks for proof of work (pow-params in its descriptor), so
+# that the check can solve its puzzle (Orchid 3.5.0).  The option follows the
+# service's HiddenServiceDir and HiddenServicePort lines.
+for torrc in net/nodes/*h/torrc; do
+    [ -f "$torrc" ] && echo "HiddenServicePoWDefensesEnabled 1" >> "$torrc"
+done
 ./chutney start "$network"
 ./chutney wait_for_bootstrap "$network"
 

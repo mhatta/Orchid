@@ -31,6 +31,32 @@ public class HiddenService {
 	private final Map<String, java.util.concurrent.Future<HiddenServiceCircuit>> pendingAttempts =
 			new HashMap<String, java.util.concurrent.Future<HiddenServiceCircuit>>();
 
+	/*
+	 * Introductions that failed in a row (no INTRODUCE_ACK, or no
+	 * RENDEZVOUS2), which raise the effort of the next proof of work, as
+	 * Tor's unreachable_count (3.5.0).  For the service as a whole: Tor
+	 * counts per introduction point, which a few retries make much the same.
+	 */
+	private int introductionFailures;
+
+	synchronized int getIntroductionFailures() {
+		return introductionFailures;
+	}
+
+	synchronized void noteIntroductionFailed() {
+		if(introductionFailures < 64) {
+			introductionFailures++;
+		}
+	}
+
+	synchronized void noteIntroductionSucceeded() {
+		introductionFailures = 0;
+	}
+
+	TorConfig getConfig() {
+		return config;
+	}
+
 	HiddenService(TorConfig config, HSV3Address address) {
 		this.config = config;
 		this.address = address;
