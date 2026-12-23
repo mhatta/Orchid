@@ -18,6 +18,7 @@ import com.subgraph.orchid.ConsensusDocument;
 import com.subgraph.orchid.Directory;
 import com.subgraph.orchid.HiddenServiceCircuit;
 import com.subgraph.orchid.IsolationLimitException;
+import com.subgraph.orchid.OnionServiceConnectException;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
@@ -111,7 +112,9 @@ public class HiddenServiceManager {
                     discard(hs, circuit);
                     continue;
                 }
-                throw new OpenFailedException("Failed to open stream to hidden service "+ hs.getOnionAddressForLogging() + " reason "+ e.getReason());
+                throw new OnionServiceConnectException("Failed to open stream to hidden service "+ hs.getOnionAddressForLogging()
+                        + " reason "+ e.getReason() +" ("+ com.subgraph.orchid.circuits.cells.RelayCellImpl.reasonToDescription(e.getReason()) +")",
+                        OnionServiceConnectException.Stage.STREAM, e.getReason());
             } catch (TimeoutException e) {
                 // A circuit on which a stream got no answer is not reused.
                 discard(hs, circuit);
@@ -187,7 +190,8 @@ public class HiddenServiceManager {
             if(cause instanceof OpenFailedException) {
                 throw (OpenFailedException) cause;
             }
-            throw new OpenFailedException("Failed to open circuit to "+ hs.getOnionAddressForLogging() +": "+ cause.getClass().getSimpleName());
+            throw new OnionServiceConnectException("Failed to open circuit to "+ hs.getOnionAddressForLogging() +": "+ cause.getClass().getSimpleName(),
+                    OnionServiceConnectException.Stage.RENDEZVOUS_FAILED);
         } catch (TimeoutException e) {
             throw new TimeoutException("The onion service did not answer in time");
         }
@@ -233,25 +237,32 @@ public class HiddenServiceManager {
     private HiddenServiceCircuit openCircuitTo(HiddenService hs) throws OpenFailedException {
         final HSV3Descriptor descriptor = getDescriptorFor(hs);
         if(descriptor.isIntroAuthRequired()) {
-            throw new OpenFailedException("Hidden service "+ hs.getOnionAddressForLogging() + " requires introduction-point authentication, which is not supported");
+            throw new OnionServiceConnectException("Hidden service "+ hs.getOnionAddressForLogging() + " requires introduction-point authentication, which is not supported",
+                    OnionServiceConnectException.Stage.NO_INTRODUCTION_POINTS);
         }
         if(descriptor.getIntroductionPoints().isEmpty()) {
-            throw new OpenFailedException("Descriptor for "+ hs.getOnionAddressForLogging() + " lists no usable introduction points");
+            throw new OnionServiceConnectException("Descriptor for "+ hs.getOnionAddressForLogging() + " lists no usable introduction points",
+                    OnionServiceConnectException.Stage.NO_INTRODUCTION_POINTS);
         }
 
+        OnionServiceConnectException.Stage failure = OnionServiceConnectException.Stage.RENDEZVOUS_FAILED;
         for(int i = 0; i < RENDEZVOUS_RETRY_COUNT; i++) {
-            final HiddenServiceCircuit c = openRendezvousCircuit(hs, descriptor);
+            final RendezvousCircuitBuilder builder = new RendezvousCircuitBuilder(directory, circuitManager, hs, descriptor);
+            final HiddenServiceCircuit c = openRendezvousCircuit(hs, builder);
             if(c != null) {
                 return c;
             }
+            failure = builder.getFailureStage();
         }
-        throw new OpenFailedException("Failed to open circuit to "+ hs.getOnionAddressForLogging());
+        throw new OnionServiceConnectException("Failed to open circuit to "+ hs.getOnionAddressForLogging()
+                + (failure == OnionServiceConnectException.Stage.INTRODUCTION_FAILED ? " (introduction failed)" : " (rendezvous failed)"), failure);
     }
 
     HSV3Descriptor getDescriptorFor(HiddenService hs) throws OpenFailedException {
         final ConsensusDocument consensus = directory.getCurrentConsensusDocument();
         if(consensus == null) {
-            throw new OpenFailedException("No consensus document available; cannot locate hidden service directories");
+            throw new OnionServiceConnectException("No consensus document available; cannot locate hidden service directories",
+                    OnionServiceConnectException.Stage.NO_CONSENSUS);
         }
         /* The time period (and hence the blinded key) follows the consensus valid-after time. */
         final HSV3TimePeriod tp = HSV3TimePeriod.fromConsensus(consensus, config.getTestingTorNetwork());
@@ -260,17 +271,33 @@ public class HiddenServiceManager {
         if(hs.hasCurrentDescriptor()) {
             return hs.getDescriptor();
         }
-        final HSV3Descriptor descriptor = downloadDescriptorFor(hs);
+        final OnionServiceConnectException.Stage[] failure = { OnionServiceConnectException.Stage.DESCRIPTOR_UNREACHABLE };
+        final HSV3Descriptor descriptor = downloadDescriptorFor(hs, failure);
         if(descriptor == null) {
-            final String msg = "Failed to download HS descriptor for "+ hs.getOnionAddressForLogging();
+            final String msg = describeDescriptorFailure(failure[0]) +" for "+ hs.getOnionAddressForLogging();
             logger.info(msg);
-            throw new OpenFailedException(msg);
+            throw new OnionServiceConnectException(msg, failure[0]);
         }
         hs.setDescriptor(descriptor);
         return descriptor;
     }
 
-    private HSV3Descriptor downloadDescriptorFor(HiddenService hs) {
+    private static String describeDescriptorFailure(OnionServiceConnectException.Stage stage) {
+        switch(stage) {
+        case DESCRIPTOR_NOT_FOUND:
+            return "Failed to download HS descriptor (not found)";
+        case DESCRIPTOR_INVALID:
+            return "Failed to download HS descriptor (invalid)";
+        case CLIENT_AUTHORIZATION_REQUIRED:
+            return "HS descriptor needs a client authorization key";
+        case CLIENT_AUTHORIZATION_FAILED:
+            return "HS descriptor not for the configured client authorization key";
+        default:
+            return "Failed to download HS descriptor (no HSDir answered)";
+        }
+    }
+
+    private HSV3Descriptor downloadDescriptorFor(HiddenService hs, OnionServiceConnectException.Stage[] failure) {
         logger.debug("Downloading HS descriptor for "+ hs.getOnionAddressForLogging() + " in "+ hs.getTimePeriod());
         final List<Router> dirs = hsDirectories.getResponsibleDirectories(hs.getBlindedPublicKey(), hs.getTimePeriod());
         if(dirs.isEmpty()) {
@@ -278,7 +305,9 @@ public class HiddenServiceManager {
             return null;
         }
         final HSV3DescriptorDownloader downloader = new HSV3DescriptorDownloader(hs, circuitManager, dirs);
-        return downloader.downloadDescriptor();
+        final HSV3Descriptor d = downloader.downloadDescriptor();
+        failure[0] = downloader.getFailureStage();
+        return d;
     }
 
     /*
@@ -332,14 +361,14 @@ public class HiddenServiceManager {
             return HSV3Address.parse(onion);
         } catch (TorException e) {
             if(!HSV3Address.isV3AddressLength(onion)) {
-                throw new OpenFailedException("Unsupported onion address "+ target + ": only version 3 (56 character) onion addresses are supported; v2 services no longer exist on the Tor network");
+                throw new OnionServiceConnectException("Unsupported onion address "+ target + ": only version 3 (56 character) onion addresses are supported; v2 services no longer exist on the Tor network",
+                        OnionServiceConnectException.Stage.ADDRESS);
             }
-            throw new OpenFailedException("Failed to decode onion address "+ target + " : "+ e.getMessage());
+            throw new OnionServiceConnectException("Failed to decode onion address "+ target + " : "+ e.getMessage(), OnionServiceConnectException.Stage.ADDRESS);
         }
     }
 
-    private HiddenServiceCircuit openRendezvousCircuit(HiddenService hs, HSV3Descriptor descriptor) {
-        final RendezvousCircuitBuilder builder = new RendezvousCircuitBuilder(directory, circuitManager, hs, descriptor);
+    private HiddenServiceCircuit openRendezvousCircuit(HiddenService hs, RendezvousCircuitBuilder builder) {
         try {
             return builder.call();
         } catch (Exception e) {

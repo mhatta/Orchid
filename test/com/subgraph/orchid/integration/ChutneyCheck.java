@@ -113,6 +113,7 @@ public final class ChutneyCheck {
 			if(onion != null) {
 				check("onion service", echoThroughOnionService(client, onion));
 				checkProofOfWork(onion);
+				checkOnionServiceAnswers(client, onion);
 			} else {
 				log("no onion service in the network");
 			}
@@ -264,6 +265,41 @@ public final class ChutneyCheck {
 			check("RELAY_RESOLVE names its exit", r.getExit() != null && exits.get(0).equals(r.getExit().getFingerprint()));
 		} catch(com.subgraph.orchid.OpenFailedException e) {
 			log("localhost through a pinned exit: "+ e.getMessage() +" (no resolver at the exit)");
+		}
+	}
+
+	/*
+	 * Hokorobi's needs (3.5.0): where an onion service stream fails.  The service has 5858 (the echo server),
+	 * 5859 with no server behind it, and no 5860.
+	 */
+	private static void checkOnionServiceAnswers(TorClient client, String onion) throws Exception {
+		check("a port the service lacks: STREAM, DONE",
+				onionFailure(client, onion, 5860, com.subgraph.orchid.OnionServiceConnectException.Stage.STREAM, com.subgraph.orchid.RelayCell.REASON_DONE));
+		// Tor's services send MISC rather than CONNECTREFUSED (connection_edge_end)
+		check("a port with no server: STREAM, MISC",
+				onionFailure(client, onion, 5859, com.subgraph.orchid.OnionServiceConnectException.Stage.STREAM, com.subgraph.orchid.RelayCell.REASON_MISC));
+		// A valid key no service has: the service's own key times a scalar (a point of prime order)
+		final byte[] scalar = new byte[32];
+		new java.util.Random(3).nextBytes(scalar);
+		final byte[] key = com.subgraph.orchid.crypto.Ed25519.blindPublicKey(
+				com.subgraph.orchid.circuits.hs.HSV3Address.parse(onion).getPublicKey(),
+				com.subgraph.orchid.crypto.Ed25519.clampScalar(scalar));
+		final String absent = com.subgraph.orchid.circuits.hs.HSV3Address.encode(key) +".onion";
+		check("a service that does not exist: DESCRIPTOR_NOT_FOUND",
+				onionFailure(client, absent, 80, com.subgraph.orchid.OnionServiceConnectException.Stage.DESCRIPTOR_NOT_FOUND, -1));
+		check("a bad address: ADDRESS",
+				onionFailure(client, "abcdef.onion", 80, com.subgraph.orchid.OnionServiceConnectException.Stage.ADDRESS, -1));
+	}
+
+	private static boolean onionFailure(TorClient client, String onion, int port, com.subgraph.orchid.OnionServiceConnectException.Stage stage, int reason) throws Exception {
+		final long t0 = System.currentTimeMillis();
+		try {
+			client.openExitStreamTo(onion, port, (String) null, STREAM_TIMEOUT_MS).close();
+			log("  port "+ port +": opened");
+			return false;
+		} catch(com.subgraph.orchid.OnionServiceConnectException e) {
+			log("  port "+ port +": "+ e.getStage() +" reason "+ e.getEndReason() +" after "+ (System.currentTimeMillis() - t0) +" ms ("+ e.getMessage() +")");
+			return e.getStage() == stage && e.getEndReason() == reason;
 		}
 	}
 

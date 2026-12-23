@@ -1,5 +1,7 @@
 package com.subgraph.orchid.circuits.hs;
 
+import com.subgraph.orchid.OnionServiceConnectException;
+
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.List;
@@ -46,6 +48,38 @@ public class HSV3DescriptorDownloader {
 		this.directories = directories;
 	}
 
+	/*
+	 * Why no descriptor came (3.5.0), the most telling answer of all the
+	 * HSDirs: a descriptor for clients other than us, then one that is
+	 * invalid, then "not found", then no answer at all.
+	 */
+	private OnionServiceConnectException.Stage failure = OnionServiceConnectException.Stage.DESCRIPTOR_UNREACHABLE;
+
+	private void noteFailure(OnionServiceConnectException.Stage stage) {
+		if(rank(stage) > rank(failure)) {
+			failure = stage;
+		}
+	}
+
+	private static int rank(OnionServiceConnectException.Stage stage) {
+		switch(stage) {
+		case CLIENT_AUTHORIZATION_FAILED:
+		case CLIENT_AUTHORIZATION_REQUIRED:
+			return 4;
+		case DESCRIPTOR_INVALID:
+			return 3;
+		case DESCRIPTOR_NOT_FOUND:
+			return 2;
+		default:
+			return 1;
+		}
+	}
+
+	/** After downloadDescriptor() returned null: at which stage the download failed. */
+	public OnionServiceConnectException.Stage getFailureStage() {
+		return failure;
+	}
+
 	public HSV3Descriptor downloadDescriptor() {
 		for(Router d: directories) {
 			final HSV3Descriptor descriptor = downloadDescriptorFrom(d);
@@ -53,6 +87,7 @@ public class HSV3DescriptorDownloader {
 				/* An older descriptor than one already seen: try another HSDir. */
 				logger.info("HSDir "+ d +" returned an old descriptor (revision "+ descriptor.getRevisionCounter()
 						+") for "+ hiddenService.getOnionAddressForLogging() +"; trying another");
+				noteFailure(OnionServiceConnectException.Stage.DESCRIPTOR_INVALID);
 				continue;
 			}
 			if(descriptor != null) {
@@ -83,6 +118,7 @@ public class HSV3DescriptorDownloader {
 				return parseDocument(dir, http.getMessageBody());
 			} else {
 				logger.debug("v3 descriptor download for "+ hiddenService.getOnionAddressForLogging() + " from "+ dir + " failed with status "+ http.getStatusCode());
+				noteFailure(OnionServiceConnectException.Stage.DESCRIPTOR_NOT_FOUND);
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -130,7 +166,13 @@ public class HSV3DescriptorDownloader {
 			final HSV3Descriptor descriptor = parser.parse(bytes);
 			logger.debug("Parsed "+ descriptor + " for "+ hiddenService.getOnionAddressForLogging());
 			return descriptor;
+		} catch (HSV3ClientAuthException e) {
+			logger.info(e.getMessage() +" ("+ hiddenService.getOnionAddressForLogging() +")");
+			noteFailure(e.isKeyConfigured() ? OnionServiceConnectException.Stage.CLIENT_AUTHORIZATION_FAILED
+					: OnionServiceConnectException.Stage.CLIENT_AUTHORIZATION_REQUIRED);
+			return null;
 		} catch (TorParsingException e) {
+			noteFailure(OnionServiceConnectException.Stage.DESCRIPTOR_INVALID);
 			logger.info("Failed to parse v3 descriptor received from "+ dir + " for "+ hiddenService.getOnionAddressForLogging() + " : "+ e.getMessage());
 			return null;
 		}

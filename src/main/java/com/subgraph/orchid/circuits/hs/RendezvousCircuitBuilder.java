@@ -1,5 +1,7 @@
 package com.subgraph.orchid.circuits.hs;
 
+import com.subgraph.orchid.OnionServiceConnectException;
+
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeoutException;
 
@@ -41,12 +43,20 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         this.serviceDescriptor = descriptor;
     }
 
+    /* Why the attempt failed, once call() returned null or threw (3.5.0) */
+    private volatile OnionServiceConnectException.Stage failure = OnionServiceConnectException.Stage.RENDEZVOUS_FAILED;
+
+    OnionServiceConnectException.Stage getFailureStage() {
+        return failure;
+    }
+
     @Override
     public HiddenServiceCircuit call() throws Exception {
 
         logger.debug("Opening rendezvous circuit for "+ logServiceName());
         final CongestionControlParameters congestionControl = congestionControlFor(serviceDescriptor);
         if(congestionControl == INVALID) {
+            failure = OnionServiceConnectException.Stage.DESCRIPTOR_INVALID;
             return null;
         }
 
@@ -67,6 +77,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         logger.debug("Opening introduction circuit for "+ logServiceName());
         final HSV3IntroductionProcessor introductionProcessor = openIntroduction();
         if(introductionProcessor == null) {
+            failure = OnionServiceConnectException.Stage.INTRODUCTION_FAILED;
             logger.info("Failed to open connection to any introduction point of "+ logServiceName());
             rendezvous.markForClose();
             return null;
@@ -89,6 +100,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter, congestionControl != null, pow);
         introductionProcessor.markCircuitForClose(icResult);
         if(!icResult) {
+            failure = OnionServiceConnectException.Stage.INTRODUCTION_FAILED;
             hiddenService.noteIntroductionFailed();
             rendezvous.markForClose();
             return null;

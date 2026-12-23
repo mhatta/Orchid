@@ -4,6 +4,7 @@ import static org.easymock.EasyMock.createNiceMock;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.replay;
 import static org.easymock.EasyMock.verify;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -122,9 +123,36 @@ public class HiddenServiceCircuitReuseTest {
 		} catch(OpenFailedException e) {
 			// The retry tried to open a new circuit, which needs a consensus.
 			assertTrue(e.getMessage(), e.getMessage().contains("consensus"));
+			assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.NO_CONSENSUS,
+					((com.subgraph.orchid.OnionServiceConnectException) e).getStage());
 		}
 		verify(dying);
 		assertNull(hs.getCircuit());
+	}
+
+	/*
+	 * A service with HiddenServiceAllowUnknownPorts answers RELAY_END and
+	 * closes the circuit: that is its answer, not retried (3.5.0).
+	 */
+	@Test(timeout = 20000)
+	public void testStreamEndedThenCircuitClosedIsNotRetried() throws Exception {
+		final HiddenServiceManager m = manager(directoryWithoutConsensus());
+		final HiddenService hs = m.getHiddenServiceForOnion(ONION_A);
+		final HiddenServiceCircuit closing = createNiceMock(HiddenServiceCircuit.class);
+		expect(closing.isMarkedForClose()).andStubReturn(false);
+		expect(closing.isConnected()).andReturn(true);
+		expect(closing.isConnected()).andStubReturn(false);
+		expect(closing.openStream(80, 20000)).andThrow(new StreamConnectFailedException(com.subgraph.orchid.RelayCell.REASON_DONE));
+		replay(closing);
+		hs.setCircuit(closing);
+		try {
+			m.getStreamTo(ONION_A, 80);
+			fail("expected OnionServiceConnectException");
+		} catch(com.subgraph.orchid.OnionServiceConnectException e) {
+			assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.STREAM, e.getStage());
+			assertEquals(com.subgraph.orchid.RelayCell.REASON_DONE, e.getEndReason());
+			assertEquals(-1, e.getSocksExtendedError());
+		}
 	}
 
 	@Test(timeout = 20000)
@@ -143,6 +171,8 @@ public class HiddenServiceCircuitReuseTest {
 			fail("expected OpenFailedException");
 		} catch(OpenFailedException e) {
 			assertTrue(e.getMessage(), e.getMessage().startsWith("Failed to open stream"));
+			assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.STREAM,
+					((com.subgraph.orchid.OnionServiceConnectException) e).getStage());
 		}
 		assertSame(live, hs.getCircuit());
 	}
@@ -320,5 +350,24 @@ public class HiddenServiceCircuitReuseTest {
 		hs.setPendingAttempt(null, null);
 		assertSame(stream, m.getStreamTo(ONION_A, 80, null, 60000));
 		m.stop();
+	}
+
+	/* 3.5.0: the stage of a failure, and Tor's extended SOCKS error for it */
+	@Test(timeout = 20000)
+	public void testFailureStages() throws Exception {
+		final HiddenServiceManager m = manager(directoryWithoutConsensus());
+		try {
+			m.getHiddenServiceForOnion("abcdef.onion");
+			fail("expected OnionServiceConnectException");
+		} catch(com.subgraph.orchid.OnionServiceConnectException e) {
+			assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.ADDRESS, e.getStage());
+			assertEquals(0xF6, e.getSocksExtendedError());
+		}
+		final com.subgraph.orchid.OnionServiceConnectException.Stage[] stages = com.subgraph.orchid.OnionServiceConnectException.Stage.values();
+		final int[] codes = { 0xF6, -1, 0xF0, 0xF0, 0xF1, 0xF4, 0xF5, 0xF2, 0xF2, 0xF3, -1 };
+		assertEquals(codes.length, stages.length);
+		for(int i = 0; i < codes.length; i++) {
+			assertEquals(stages[i].toString(), codes[i], new com.subgraph.orchid.OnionServiceConnectException("x", stages[i]).getSocksExtendedError());
+		}
 	}
 }

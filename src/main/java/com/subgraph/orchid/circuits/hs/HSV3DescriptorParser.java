@@ -137,8 +137,22 @@ public final class HSV3DescriptorParser {
 
 		/* Second (encrypted) layer */
 		final byte[] secretData = (descriptorCookie == null) ? blindedPublicKey : HSNtorKeyAgreement.concat(blindedPublicKey, descriptorCookie);
-		final byte[] innerLayer = decryptLayer(encryptedBlob, secretData, revisionCounter, ENCRYPTED_CONST);
-		return parseInnerLayer(innerLayer, lifetime, signingKeyCert, revisionCounter, descriptorSigningKey);
+		final byte[] innerLayer;
+		try {
+			innerLayer = decryptLayer(encryptedBlob, secretData, revisionCounter, ENCRYPTED_CONST);
+		} catch (TorParsingException e) {
+			/*
+			 * The descriptor is signed and its first layer is good: the inner
+			 * layer is encrypted for the service's clients only (3.5.0).
+			 */
+			throw new HSV3ClientAuthException(clientAuthPrivateKey == null
+					? "The onion service uses client authorization and no key is configured for it"
+					: "The onion service uses client authorization and the configured key is not one of its clients'",
+					clientAuthPrivateKey != null);
+		}
+		final HSV3Descriptor descriptor = parseInnerLayer(innerLayer, lifetime, signingKeyCert, revisionCounter, descriptorSigningKey);
+		descriptor.setClientAuthUsed(descriptorCookie != null);
+		return descriptor;
 	}
 
 	/* ---------------------------------------------------------------- first layer */

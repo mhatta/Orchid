@@ -58,6 +58,18 @@ public final class HSV3Descriptor {
 		return revisionCounter;
 	}
 
+	private volatile boolean clientAuthUsed;
+
+	/* 3.5.0: whether the inner layer was decrypted with the descriptor cookie of our client authorization key */
+	void setClientAuthUsed(boolean used) {
+		this.clientAuthUsed = used;
+	}
+
+	/** Whether the service uses client authorization and our key is one of its clients'. */
+	public boolean isClientAuthUsed() {
+		return clientAuthUsed;
+	}
+
 	private volatile HSV3PowParams powParams;
 	private volatile byte[] blindedPublicKey;
 

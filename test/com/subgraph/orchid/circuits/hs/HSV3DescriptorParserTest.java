@@ -34,6 +34,11 @@ public class HSV3DescriptorParserTest {
 
 		final HSV3Descriptor desc = parserFor(svc, null).parse(doc);
 		assertEquals(180, desc.getLifetimeMinutes());
+		assertFalse(desc.isClientAuthUsed());
+		// A key for a service without client authorization is simply not used
+		final byte[] someKey = new byte[32];
+		java.util.Arrays.fill(someKey, (byte) 0x42);
+		assertFalse(parserFor(svc, someKey).parse(doc).isClientAuthUsed());
 		assertEquals(12345, desc.getRevisionCounter());
 		assertFalse(desc.isIntroAuthRequired());
 		assertFalse(desc.isSingleOnionService());
@@ -73,21 +78,22 @@ public class HSV3DescriptorParserTest {
 		/* With the right key the inner layer decrypts... */
 		final HSV3Descriptor desc = parserFor(svc, clientKey).parse(doc);
 		assertEquals(1, desc.getIntroductionPoints().size());
+		assertTrue(desc.isClientAuthUsed());
 
-		/* ... without a key, or with the wrong key, it does not. */
+		/* ... without a key, or with the wrong key, it does not, and says which (3.5.0). */
 		try {
 			parserFor(svc, null).parse(doc);
 			fail("Expected failure without client authorization key");
-		} catch (TorParsingException e) {
-			assertTrue(e.getMessage(), e.getMessage().contains("MAC"));
+		} catch (HSV3ClientAuthException e) {
+			assertFalse(e.isKeyConfigured());
 		}
 		final byte[] wrongKey = clientKey.clone();
 		wrongKey[5] ^= 0x10;
 		try {
 			parserFor(svc, wrongKey).parse(doc);
 			fail("Expected failure with wrong client authorization key");
-		} catch (TorParsingException e) {
-			// expected
+		} catch (HSV3ClientAuthException e) {
+			assertTrue(e.isKeyConfigured());
 		}
 	}
 
