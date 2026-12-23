@@ -32,6 +32,18 @@ public interface ConnectionCache {
 	boolean isClosed();
 
 	/**
+	 * Put no new circuits on this connection: the next one to its relay
+	 * makes another connection.  The circuits it has stay on it.  For a
+	 * connection whose relay did not answer a request for a circuit, which
+	 * may be dead without TCP knowing.  The default implementation does
+	 * nothing.
+	 *
+	 * @since 3.5.0
+	 */
+	default void markBadForNewCircuits(Connection connection) {
+	}
+
+	/**
 	 * Failed connections to bridges, by reason, since the last connection
 	 * to a bridge that succeeded.  See
 	 * {@link TorClient#getBridgeConnectionFailures()}.  The default

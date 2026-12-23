@@ -119,6 +119,14 @@ public class CircuitBuildTask implements Runnable {
              * against the guard).
              */
             creationRequest.firstHopConnectionFailed(firstRouter);
+            /*
+             * As Tor (circuit_build_failed()), if it did not say so with a
+             * DESTROY: after the network was away, say, the connection may
+             * be dead for many minutes before TCP gives it up (3.5.0).
+             */
+            if(circuit.getDestroyReason() == null) {
+                connectionCache.markBadForNewCircuits(connection);
+            }
             throw e;
         }
         creationRequest.firstHopCreated(firstRouter);

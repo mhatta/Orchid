@@ -79,4 +79,38 @@ public class CircuitBuildTaskStopTest {
 		build(false);
 		assertEquals(1, warnings.size());
 	}
+
+	/*
+	 * No answer to CREATE2 (3.5.0): the next circuit must not go on the same
+	 * connection, unless the relay did answer, with a DESTROY.
+	 */
+	private void firstHopFails(String destroyReason, int marks) throws Exception {
+		final CircuitImpl circuit = createNiceMock(CircuitImpl.class);
+		expect(circuit.getDestroyReason()).andStubReturn(destroyReason);
+		final Router router = createNiceMock(Router.class);
+		final CircuitCreationRequest request = createNiceMock(CircuitCreationRequest.class);
+		expect(request.getCircuit()).andStubReturn(circuit);
+		expect(request.getPathElement(0)).andStubReturn(router);
+		expect(request.getPath()).andStubReturn(new ArrayList<Router>());
+		final com.subgraph.orchid.Connection connection = createNiceMock(com.subgraph.orchid.Connection.class);
+		final ConnectionCache cache = createNiceMock(ConnectionCache.class);
+		expect(cache.getConnectionTo(anyObject(Router.class), anyBoolean())).andStubReturn(connection);
+		if(marks > 0) {
+			cache.markBadForNewCircuits(connection);
+			expectLastCall().times(marks);
+		} else {
+			cache.markBadForNewCircuits(anyObject(com.subgraph.orchid.Connection.class));
+			expectLastCall().andThrow(new AssertionError("marked")).anyTimes();
+		}
+		// The nice mock of the circuit gives no answer to the first hop
+		replay(circuit, router, request, connection, cache);
+		new CircuitBuildTask(request, cache).run();
+		verify(cache);
+	}
+
+	@Test
+	public void testNoAnswerAtTheFirstHopMarksTheConnection() throws Exception {
+		firstHopFails(null, 1);
+		firstHopFails("destroyed by the relay", 0);
+	}
 }

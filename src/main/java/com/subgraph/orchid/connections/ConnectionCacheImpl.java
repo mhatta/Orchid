@@ -103,12 +103,20 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                     }
                 }
             }
+            for(ConnectionImpl c: retiredConnections) {
+                c.idleCloseCheck();
+                if(c.isClosed()) {
+                    retiredConnections.remove(c);
+                }
+            }
         }
     }
 
     private final ConcurrentMap<Router, Future<ConnectionImpl>> activeConnections = new ConcurrentHashMap<Router, Future<ConnectionImpl>>();
     /* Connections still in the TCP, TLS or link handshake, so that they can be closed too. */
     private final Set<ConnectionImpl> pendingConnections = Collections.newSetFromMap(new ConcurrentHashMap<ConnectionImpl, Boolean>());
+    /* Connections taken out of activeConnections with circuits on them (markBadForNewCircuits) */
+    private final Set<ConnectionImpl> retiredConnections = Collections.newSetFromMap(new ConcurrentHashMap<ConnectionImpl, Boolean>());
     private final ConnectionSocketFactory factory = new ConnectionSocketFactory();
     /*
      * Daemon threads (3.3.0): the idle check is scheduled when the cache is
@@ -202,6 +210,10 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 }
             }
         }
+        for(ConnectionImpl conn: retiredConnections) {
+            retiredConnections.remove(conn);
+            conn.closeSocket();
+        }
         // Closing the socket makes a connection in progress fail at once.
         for(ConnectionImpl conn: pendingConnections) {
             conn.closeSocket();
@@ -211,6 +223,35 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
     @Override
     public boolean isClosed() {
         return isClosed;
+    }
+
+    @Override
+    public void markBadForNewCircuits(Connection connection) {
+        for(Map.Entry<Router, Future<ConnectionImpl>> entry: activeConnections.entrySet()) {
+            final Future<ConnectionImpl> f = entry.getValue();
+            if(!f.isDone()) {
+                continue;
+            }
+            final ConnectionImpl c;
+            try {
+                c = f.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (CancellationException e) {
+                continue;
+            } catch (ExecutionException e) {
+                continue;
+            }
+            if(c == connection) {
+                // First in the set, so that close() finds it in one or the other
+                retiredConnections.add(c);
+                if(activeConnections.remove(entry.getKey(), f)) {
+                    logger.info("No answer on the connection to "+ c.getRouter() +"; the next circuit makes another");
+                }
+                return;
+            }
+        }
     }
 
     public Connection getConnectionTo(Router router, boolean isDirectoryConnection) throws InterruptedException, ConnectionTimeoutException, ConnectionFailedException, ConnectionHandshakeException {
