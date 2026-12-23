@@ -119,7 +119,7 @@ public class CircuitPathChooser {
 			excludeChosenRouterAndRelated(avoid, excluded);
 		}
 		if(vanguards == null) {
-			final Router finalRouter = chooseMiddleNode(excluded);
+			final Router finalRouter = chooseFinalNode(excluded);
 			if(finalRouter == null) {
 				throw new PathSelectionFailedException("Failed to select suitable final node for internal circuit");
 			}
@@ -135,7 +135,7 @@ public class CircuitPathChooser {
 			throw new PathSelectionFailedException("No layer-2 guard can be used with the guard "+ com.subgraph.orchid.logging.SafeLogging.relay(entryRouter));
 		}
 		excludeChosenRouterAndRelated(layer2, excluded);
-		final Router finalRouter = chooseMiddleNode(excluded);
+		final Router finalRouter = chooseFinalNode(excluded);
 		if(finalRouter == null) {
 			throw new PathSelectionFailedException("Failed to select suitable final node for internal circuit");
 		}
@@ -246,6 +246,23 @@ public class CircuitPathChooser {
 						&& com.subgraph.orchid.connections.OrAddressChooser.isReachable(router, config);
 			}
 		});
+	}
+
+	/*
+	 * The last relay of an internal circuit, which may become a rendezvous
+	 * point: not one that the authorities flagged MiddleOnly (3.5.0; Tor
+	 * since 0.4.9.14, TROVE-2026-067).  They take the other flags from such
+	 * relays themselves, but this role needs none.
+	 */
+	private Router chooseFinalNode(Set<Router> excludedRouters) {
+		final Set<Router> excluded = new HashSet<Router>(excludedRouters);
+		while(true) {
+			final Router r = chooseMiddleNode(excluded);
+			if(r == null || !r.isMiddleOnly()) {
+				return r;
+			}
+			excluded.add(r);
+		}
 	}
 
 	Router chooseMiddleNode(final Set<Router> excludedRouters) {

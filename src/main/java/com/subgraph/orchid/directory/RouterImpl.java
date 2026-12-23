@@ -130,6 +130,10 @@ public class RouterImpl implements Router {
 		return hasFlag("Valid");
 	}
 
+	public boolean isMiddleOnly() {
+		return hasFlag("MiddleOnly");
+	}
+
 	public boolean isBadExit() {
 		return hasFlag("BadExit");
 	}

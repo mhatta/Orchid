@@ -82,6 +82,17 @@ public interface Router {
 	boolean isRunning();
 	boolean isValid();
 	boolean isBadExit();
+
+	/**
+	 * Whether the authorities want the relay used as a middle relay only
+	 * (the MiddleOnly flag).  The default implementation says no.
+	 *
+	 * @since 3.5.0
+	 */
+	default boolean isMiddleOnly() {
+		return false;
+	}
+
 	boolean isPossibleGuard();
 	boolean isExit();
 	boolean isFast();

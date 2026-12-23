@@ -70,6 +70,28 @@ public class CircuitPathChooserTest {
 		}
 	}
 
+	/* A relay flagged MiddleOnly is not where an internal circuit ends (a rendezvous point), but may be on the way */
+	@Test
+	public void testInternalPathsDoNotEndAtAMiddleOnlyRelay() throws Exception {
+		final java.util.List<Router> routers = new java.util.ArrayList<Router>();
+		for(int i = 0; i < 5; i++) {
+			routers.add(relay("r"+ i, "20."+ i +".0.1"));
+		}
+		final Router middle = relay("m", "20.9.0.1", true);
+		routers.add(middle);
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getAllRouters()).andStubReturn(routers);
+		replay(directory);
+		final CircuitPathChooser chooser = CircuitPathChooser.create(new com.subgraph.orchid.config.TorConfigImpl(), directory);
+		boolean onTheWay = false;
+		for(int i = 0; i < 200; i++) {
+			final java.util.List<Router> path = chooser.chooseInternalPath();
+			org.junit.Assert.assertNotSame(middle, path.get(2));
+			onTheWay |= path.get(1) == middle;
+		}
+		org.junit.Assert.assertTrue(onTheWay);
+	}
+
 	/*
 	 * Two bridge lines of which one works: the second leg of a conflux set
 	 * goes through the same bridge.  It failed, and the whole set with it,
@@ -104,7 +126,12 @@ public class CircuitPathChooserTest {
 	}
 
 	private static Router relay(String name, String address) {
+		return relay(name, address, false);
+	}
+
+	private static Router relay(String name, String address, boolean middleOnly) {
 		final Router r = createNiceMock(Router.class);
+		expect(r.isMiddleOnly()).andStubReturn(middleOnly);
 		expect(r.getNickname()).andStubReturn(name);
 		expect(r.getAddress()).andStubReturn(com.subgraph.orchid.data.IPv4Address.createFromString(address));
 		expect(r.isRunning()).andStubReturn(true);
