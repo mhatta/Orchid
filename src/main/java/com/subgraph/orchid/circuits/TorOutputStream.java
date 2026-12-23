@@ -12,6 +12,8 @@ public class TorOutputStream extends OutputStream {
 	private final StreamImpl stream;
 	private RelayCell currentOutputCell;
 	private volatile boolean isClosed;
+	/* A cell could not be sent, and nothing after it will be (3.5.0) */
+	private boolean failed;
 	private long bytesSent;
 
 	TorOutputStream(StreamImpl stream) {
@@ -25,21 +27,25 @@ public class TorOutputStream extends OutputStream {
 	 * that was interrupted, came out of write() as it was, and an
 	 * application that catches IOException, as it should, ended with it.
 	 */
-	private void flushCell() throws IOException {
+	private void flushCell(boolean closing) throws IOException {
 		try {
-			flushCurrentOutputCell();
+			flushCurrentOutputCell(closing);
 		} catch (TorException e) {
+			failed = true;
 			throw new IOException("Could not send on the stream: "+ e.getMessage(), e);
 		}
 	}
 
-	private void flushCurrentOutputCell() {
+	private void flushCurrentOutputCell(boolean closing) {
 		if(currentOutputCell != null && currentOutputCell.cellBytesConsumed() > RelayCell.HEADER_SIZE) {
 			// The length before the cell is sent: once sent, the connection may read it
 			final int length = currentOutputCell.cellBytesConsumed() - RelayCell.HEADER_SIZE;
-			stream.waitForSendWindowAndDecrement();
+			final boolean mayBeSent = stream.waitForSendWindowAndDecrement(closing);
 			if(stream.isCircuitClosed()) {
 				throw new TorException("The circuit closed");
+			}
+			if(!mayBeSent) {
+				throw new TorException("The stream ended");
 			}
 			stream.getCircuit().sendRelayCell(currentOutputCell);
 			bytesSent += length;
@@ -63,14 +69,14 @@ public class TorOutputStream extends OutputStream {
 	public synchronized void write(int b) throws IOException {
 		checkOpen();
 		if(currentOutputCell == null || currentOutputCell.cellBytesRemaining() == 0)
-			flushCell();
+			flushCell(false);
 		currentOutputCell.putByte(b);		
 	}
 
 	public synchronized void write(byte[] data, int offset, int length) throws IOException {
 		checkOpen();
 		if(currentOutputCell == null || currentOutputCell.cellBytesRemaining() == 0)
-			flushCell();
+			flushCell(false);
 
 		while(length > 0) {
 			if(length < currentOutputCell.cellBytesRemaining()) {
@@ -79,7 +85,7 @@ public class TorOutputStream extends OutputStream {
 			}
 			final int writeCount = currentOutputCell.cellBytesRemaining();
 			currentOutputCell.putByteArray(data, offset, writeCount);
-			flushCell();
+			flushCell(false);
 			offset += writeCount;
 			length -= writeCount;
 		}
@@ -93,16 +99,18 @@ public class TorOutputStream extends OutputStream {
 	public synchronized void flush() throws IOException {
 		if(isClosed)
 			return;
-		flushCell();
+		flushCell(false);
 	}
 
 	public synchronized void close() {
 		if(isClosed)
 			return;
-		try {
-			flush();
-		} catch (IOException e) {
-			// The circuit is gone, and the rest of the data with it
+		if(!failed) {
+			try {
+				flushCell(true);
+			} catch (IOException e) {
+				// The circuit or the stream is gone, and the rest of the data with it
+			}
 		}
 		isClosed = true;
 		currentOutputCell = null;

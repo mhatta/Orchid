@@ -17,6 +17,8 @@ public class SocksStreamConnection {
         ssc.run();
     }
     private final static int TRANSFER_BUFFER_SIZE = 4096;
+    /* How long to read what the client still sends once the stream takes no more */
+    private final static int DISCARD_MILLIS = 5000;
     private final Stream stream;
     private final InputStream torInputStream;
     private final OutputStream torOutputStream;
@@ -126,9 +128,39 @@ public class SocksStreamConnection {
                 return;
             } else if(n > 0) {
                 logger.debug("Transferring "+ n +" bytes from SOCKS socket to "+ stream);
-                torOutputStream.write(outgoingBuffer, 0, n);
-                torOutputStream.flush();
+                try {
+                    torOutputStream.write(outgoingBuffer, 0, n);
+                    torOutputStream.flush();
+                } catch (IOException e) {
+                    discardFromSocket(outgoingBuffer);
+                    throw e;
+                }
             }
+        }
+    }
+
+    /*
+     * The stream takes no more data (3.5.0): the server closed the
+     * connection, perhaps with an answer that the client is to read, say
+     * that the upload is too large.  Closing the socket with data of the
+     * client unread would reset it, and the client could lose the answer.
+     * So read what it sends, until it closes its side or for a few seconds.
+     */
+    private void discardFromSocket(byte[] buffer) {
+        final long deadline = System.nanoTime() + DISCARD_MILLIS * 1000000L;
+        try {
+            while(true) {
+                final long left = (deadline - System.nanoTime()) / 1000000L;
+                if(left <= 0) {
+                    return;
+                }
+                socket.setSoTimeout((int) left);
+                if(socket.getInputStream().read(buffer) == -1) {
+                    return;
+                }
+            }
+        } catch (IOException e) {
+            // timed out or closed
         }
     }
 

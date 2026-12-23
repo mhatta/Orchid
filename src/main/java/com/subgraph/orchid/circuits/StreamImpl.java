@@ -38,7 +38,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
 
     /* Written under windowLock; volatile for the reads outside it */
     private volatile boolean isClosed;
-    private boolean relayEndReceived;
+    private volatile boolean relayEndReceived;
     private int relayEndReason;
     private boolean relayConnectedReceived;
     /* The RELAY_RESOLVED cell answering resolve(), copied (guarded by waitConnectLock) */
@@ -166,6 +166,10 @@ public class StreamImpl implements Stream, DashboardRenderable {
                 relayEndReceived = true;
                 inputStream.addEndCell(cell);
                 waitConnectLock.notifyAll();
+            }
+            synchronized(windowLock) {
+                // A thread that waits to send: see waitForStreamWindow()
+                windowLock.notifyAll();
             }
         } else if(cell.getRelayCommand() == RelayCell.RELAY_CONNECTED) {
             synchronized(waitConnectLock) {
@@ -682,39 +686,64 @@ public class StreamImpl implements Stream, DashboardRenderable {
         return outputStream;
     }
 
-    public void waitForSendWindowAndDecrement() {
-        waitForSendWindow(true);
+    /*
+     * Wait until a DATA cell may be sent, and take its place in the stream's
+     * window.  False if none may be sent any more, see waitForStreamWindow().
+     */
+    boolean waitForSendWindowAndDecrement(boolean closing) {
+        if(!waitForStreamWindow(true, closing)) {
+            return false;
+        }
+        waitForCircuitWindow();
+        return true;
     }
 
     @Override
     public void waitForSendWindow() {
-        waitForSendWindow(false);
+        if(waitForStreamWindow(false, false)) {
+            waitForCircuitWindow();
+        }
     }
 
-    public void waitForSendWindow(boolean decrement) {
+    /*
+     * Wait for the stream's window, or with flow control for XON.  Not once
+     * that cannot come any more (3.5.0), and then return false:
+     *
+     * - the exit ended the stream.  It acknowledges nothing on it after
+     *   RELAY_END, so a server that closed a connection without reading
+     *   what it was sent left the sending thread waiting until the circuit
+     *   closed, which a circuit with an open stream does not do by itself;
+     *
+     * - the application closed the stream from another thread.  The thread
+     *   that closes it may still wait to send the last of the data
+     *   ("closing");
+     *
+     * - the circuit closed.
+     */
+    private boolean waitForStreamWindow(boolean decrement, boolean closing) {
         synchronized(windowLock) {
-            if(flowControl) {
-                // Until XON, if the exit sent XOFF; no stream window
-                while(xoffReceived && !isClosed) {
-                    try {
-                        windowLock.wait();
-                    } catch (InterruptedException e) {
-                        throw new TorException("Thread interrupted while waiting for XON");
-                    }
+            while(flowControl ? xoffReceived : packageWindow <= 0) {
+                if(relayEndReceived || circuit.isClosedForSending() || (isClosed && !closing)) {
+                    return false;
                 }
-                decrement = false;
-            }
-            while(!flowControl && packageWindow == 0 && !circuit.isClosedForSending()) {
+                if(flowControl && isClosed) {
+                    // The last cell, which the exit has room for
+                    return true;
+                }
                 try {
                     windowLock.wait();
                 } catch (InterruptedException e) {
-                    throw new TorException("Thread interrupted while waiting for stream package window");
+                    throw new TorException("Thread interrupted while waiting for "+ (flowControl ? "XON" : "stream package window"));
                 }
             }
-            if(decrement){
-                    packageWindow--;
+            if(decrement && !flowControl) {
+                packageWindow--;
             }
+            return true;
         }
+    }
+
+    private void waitForCircuitWindow() {
         final ConfluxSet conflux = circuit.getConflux();
         if(conflux == null || !conflux.isLinked()) {
             // On a conflux set the window of whatever leg the set chooses (ConfluxSet#send)
