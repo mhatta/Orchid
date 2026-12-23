@@ -217,6 +217,23 @@ solves).  The time a puzzle takes grows with the effort, and is longer on
 a phone than on a desktop.  Another solver can be given with
 `TorConfig#setOnionServicePowSolver()` (`com.subgraph.orchid.pow.PowSolver`).
 
+### Checking onion services
+
+Since 3.5.0 a failed stream to an onion service is an
+`OnionServiceConnectException` (a subclass of `OpenFailedException`, the
+cause of the socket factory's `ConnectException`), whose `getStage()` says
+where it failed: a bad address, no descriptor (`DESCRIPTOR_NOT_FOUND`, or
+`DESCRIPTOR_UNREACHABLE` when no directory answered), a descriptor for
+other clients (`CLIENT_AUTHORIZATION_REQUIRED`, `CLIENT_AUTHORIZATION_FAILED`),
+the introduction, the rendezvous, or the stream, which the service ended
+with `getEndReason()`: tor's services answer DONE (6) for a port they do not
+have and MISC (1) when the server behind a port is down.
+`getSocksExtendedError()` gives the code Tor's ExtendedErrors would send.
+
+`TorClient#getOnionServiceInfo(onion, timeoutMillis)` reads a service's
+descriptor without opening a circuit to it: single onion service, client
+authorization, introduction points, congestion control, proof of work.
+
 ## How to use as a library
 
 Releases from 2.4.0 on are on Maven Central:
