@@ -1,34 +1,60 @@
 package com.subgraph.orchid.circuits.path;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.geoip.CountryCodeService;
 
+/**
+ * The relays that ExcludeNodes, ExcludeExitNodes, EntryNodes and ExitNodes
+ * allow.  The lists are read from the configuration each time: an
+ * application gets the configuration from a TorClient whose path selection
+ * already exists, and sets them after this object was made.
+ */
 public class TorConfigNodeFilter {
 	
-	/* 
-	 * Even though these are exactly the configuration file variable names, they are only
-	 * used here as keys into a Map<String,ConfigNodeFilter>
-	 */
+	/* The configuration file variable names, as used in messages */
 	private final static String EXCLUDE_NODES_FILTER = "ExcludeNodes";
 	private final static String EXCLUDE_EXIT_NODES_FILTER = "ExcludeExitNodes";
 	private final static String ENTRY_NODES_FILTER = "EntryNodes";
 	private final static String EXIT_NODES_FILTER = "ExitNodes";
 	
-	private final Map<String, ConfigNodeFilter> filters;
+	/* The filter of one list, made again when the list has changed */
+	private static final class CachedFilter {
+		private static final class Entry {
+			final List<String> strings;
+			final ConfigNodeFilter filter;
+
+			Entry(List<String> strings) {
+				this.strings = strings;
+				this.filter = ConfigNodeFilter.createFromStrings(strings);
+			}
+		}
+
+		private volatile Entry entry = new Entry(new ArrayList<String>());
+
+		ConfigNodeFilter get(List<String> current) {
+			Entry e = entry;
+			if(current == null ? !e.strings.isEmpty() : !e.strings.equals(current)) {
+				// A copy: the caller may change its list
+				e = new Entry(current == null ? new ArrayList<String>() : new ArrayList<String>(current));
+				entry = e;
+			}
+			return e.filter;
+		}
+	}
+
+	private final TorConfig config;
+	private final CachedFilter excludeNodes = new CachedFilter();
+	private final CachedFilter excludeExitNodes = new CachedFilter();
+	private final CachedFilter entryNodes = new CachedFilter();
+	private final CachedFilter exitNodes = new CachedFilter();
 	
 	public TorConfigNodeFilter(TorConfig config) {
-		this.filters = new HashMap<String, ConfigNodeFilter>();
-		addFilter(filters, EXCLUDE_NODES_FILTER, config.getExcludeNodes());
-		addFilter(filters, EXCLUDE_EXIT_NODES_FILTER, config.getExcludeExitNodes());
-		addFilter(filters, ENTRY_NODES_FILTER, config.getEntryNodes());
-		addFilter(filters, EXIT_NODES_FILTER, config.getExitNodes());
+		this.config = config;
 	}
 	
 	/**
@@ -80,13 +106,6 @@ public class TorConfigNodeFilter {
 		}
 	}
 
-	private static void addFilter(Map<String, ConfigNodeFilter> filters, String name, List<String> filterStrings) {
-		if(filterStrings == null || filterStrings.isEmpty()) {
-			return;
-		}
-		filters.put(name, ConfigNodeFilter.createFromStrings(filterStrings));
-	}
-	
 	List<Router> filterExitCandidates(List<Router> candidates) {
 		final List<Router> filtered = new ArrayList<Router>();
 		for(Router r: candidates) {
@@ -102,33 +121,22 @@ public class TorConfigNodeFilter {
 	 * ExcludeNodes (guard-spec FILTERED_GUARDS).
 	 */
 	public boolean isAllowedAsGuard(Router router) {
-		return isIncludedByFilter(router, ENTRY_NODES_FILTER) && !isExcludedByFilter(router, EXCLUDE_NODES_FILTER);
+		return isIncluded(router, entryNodes.get(config.getEntryNodes())) && isAllowedOnCircuit(router);
 	}
 
 	/** Whether router may be used on a circuit at all under ExcludeNodes. */
 	public boolean isAllowedOnCircuit(Router router) {
-		return !isExcludedByFilter(router, EXCLUDE_NODES_FILTER);
+		return !excludeNodes.get(config.getExcludeNodes()).filter(router);
 	}
 
 	boolean isExitNodeIncluded(Router exitRouter) {
-		return isIncludedByFilter(exitRouter, EXIT_NODES_FILTER) && 
-				!(isExcludedByFilter(exitRouter, EXCLUDE_EXIT_NODES_FILTER) || 
-						isExcludedByFilter(exitRouter, EXCLUDE_NODES_FILTER));
+		return isIncluded(exitRouter, exitNodes.get(config.getExitNodes()))
+				&& !excludeExitNodes.get(config.getExcludeExitNodes()).filter(exitRouter)
+				&& isAllowedOnCircuit(exitRouter);
 	}
 	
-	boolean isIncludedByFilter(Router r, String filterName) {
-		final ConfigNodeFilter f = filters.get(filterName);
-		if(f == null || f.isEmpty()) {
-			return true;
-		}
-		return f.filter(r);
-	}
-	
-	boolean isExcludedByFilter(Router r, String filterName) {
-		final ConfigNodeFilter f = filters.get(filterName);
-		if(f == null || f.isEmpty()) {
-			return false;
-		}
-		return f.filter(r);
+	/* An empty list includes every relay */
+	private static boolean isIncluded(Router r, ConfigNodeFilter f) {
+		return f.isEmpty() || f.filter(r);
 	}
 }

@@ -103,10 +103,12 @@ public class CircuitNodeChooser {
         return routers;
     }
 
+    /* The relays a path may be chosen from, for every position: none that ExcludeNodes names. */
     List<Router> getUsableRouters(boolean needDescriptor) {
         final List<Router> routers = new ArrayList<Router>();
         for(Router r: directory.getAllRouters()) {
-            if(r.isRunning() && r.isValid() && !r.isHibernating() && !(needDescriptor && r.getCurrentDescriptor() == null)) {
+            if(r.isRunning() && r.isValid() && !r.isHibernating() && !(needDescriptor && r.getCurrentDescriptor() == null)
+                    && configNodeFilter.isAllowedOnCircuit(r)) {
                 routers.add(r);
             }
         }

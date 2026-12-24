@@ -85,6 +85,21 @@ public interface TorConfig {
 	List<Integer> getLongLivedPorts();
 	void setLongLivedPorts(List<Integer> ports);
 
+	/**
+	 * Relays not to choose for any position of a circuit: fingerprints,
+	 * nicknames, IPv4 networks ("192.0.2.0/24") or countries ("{de}", which
+	 * need a GeoIP database).  As in Tor without StrictNodes, relays that
+	 * others choose are still used where there is no alternative: the
+	 * directories and introduction points of an onion service, bridges, and
+	 * the fallback directories and authorities of the first start.
+	 *
+	 * <p>This list and those of ExcludeExitNodes, ExitNodes and EntryNodes
+	 * are read whenever a relay is chosen, so they can be set before or
+	 * after {@link TorClient#start()}; circuits already built stay as they
+	 * are.  Before 3.5.1 they had no effect when set on
+	 * {@link TorClient#getConfig()}, and this one did not apply to middle
+	 * relays.
+	 */
 	List<String> getExcludeNodes();
 	void setExcludeNodes(List<String> nodes);
 	
