@@ -268,14 +268,16 @@ public class HiddenService {
 	 * Close the circuit of an isolation key that carries no stream, the one
 	 * first used longest ago, to make room for another key.  Up to 3.5.0 the
 	 * circuits of 64 keys, though none was in use, kept any other key from
-	 * the service until they grew too old.  False if all are in use.
+	 * the service until they grew too old.  False if all are in use.  Not a
+	 * used-up circuit: it does not count, so closing it makes no room, and
+	 * closes by itself.
 	 */
 	synchronized boolean closeIdleCircuit() {
 		String oldest = null;
 		int oldestAge = -1;
 		for(Map.Entry<String, HiddenServiceCircuit> e: circuits.entrySet()) {
 			final HiddenServiceCircuit c = e.getValue();
-			if(e.getKey() != null && c.getActiveStreams().isEmpty() && c.getSecondsDirty() > oldestAge) {
+			if(e.getKey() != null && !isUsedUp(c) && c.getActiveStreams().isEmpty() && c.getSecondsDirty() > oldestAge) {
 				oldest = e.getKey();
 				oldestAge = c.getSecondsDirty();
 			}
@@ -287,9 +289,14 @@ public class HiddenService {
 		return true;
 	}
 
+	private static boolean isUsedUp(HiddenServiceCircuit c) {
+		return c instanceof CircuitImpl && ((CircuitImpl) c).isUsedUp();
+	}
+
 	/**
 	 * Forget the circuits that are closed, and return the number of
-	 * isolation keys (other than null) that still have one.  The circuits
+	 * isolation keys (other than null) that still have one, or for which one
+	 * is being opened, as for exit streams.  The circuits
 	 * of keys that were no longer used used to stay in the table for as long
 	 * as Orchid ran.
 	 */
@@ -301,7 +308,12 @@ public class HiddenService {
 			final HiddenServiceCircuit c = e.getValue();
 			if(c == null || c.isMarkedForClose() || !c.isConnected()) {
 				it.remove();
-			} else if(e.getKey() != null && !(c instanceof CircuitImpl && ((CircuitImpl) c).isUsedUp())) {
+			} else if(e.getKey() != null && !isUsedUp(c)) {
+				n++;
+			}
+		}
+		for(String key: pendingAttempts.keySet()) {
+			if(key != null && !circuits.containsKey(key)) {
 				n++;
 			}
 		}

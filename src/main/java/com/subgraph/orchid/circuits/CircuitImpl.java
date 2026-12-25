@@ -215,11 +215,6 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
     private volatile boolean retireWhenBuilt;
     private final Object retireLock = new Object();
 
-    /**
-     * Take no more streams on this circuit, and close it once the streams on
-     * it have ended (Tor's NEWNYM).  A circuit still being built is closed
-     * when the build completes.
-     */
     /*
      * The circuit of a stream with an isolation key of its own
      * (StreamOptions.Builder#freshCircuit()): no other stream will use it.
@@ -253,6 +248,11 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         return isUsedUp() && System.nanoTime() - lastStreamEnded > SINGLE_USE_LINGER_MILLIS * 1000000;
     }
 
+    /**
+     * Take no more streams on this circuit, and close it once the streams on
+     * it have ended (Tor's NEWNYM).  A circuit still being built is closed
+     * when the build completes.
+     */
     void retire() {
         final ConfluxSet c = conflux;
         if(c != null && c.isSecondary(this)) {

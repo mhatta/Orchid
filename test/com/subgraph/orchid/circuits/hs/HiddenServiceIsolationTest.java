@@ -94,4 +94,44 @@ public class HiddenServiceIsolationTest {
 		assertEquals(1, hs.pruneAndCountIsolationKeys());
 		org.junit.Assert.assertNotNull(hs.getCircuit());
 	}
+
+	private static HiddenServiceCircuit usedUp() {
+		final com.subgraph.orchid.circuits.InternalCircuitImpl c = createNiceMock(com.subgraph.orchid.circuits.InternalCircuitImpl.class);
+		expect(c.isConnected()).andStubReturn(true);
+		expect(c.isUsedUp()).andStubReturn(true);
+		expect(c.getSecondsDirty()).andStubReturn(5000);
+		expect(c.getActiveStreams()).andStubReturn(java.util.Collections.<com.subgraph.orchid.Stream>emptyList());
+		replay(c);
+		return c;
+	}
+
+	/* A used-up circuit does not count, so closing it makes no room: the limit could be passed with it */
+	@Test
+	public void testAUsedUpCircuitMakesNoRoom() {
+		final HiddenService hs = new HiddenService(new TorConfigImpl(), HSV3Address.parse(ONION));
+		hs.setCircuit("busy", circuit(800, true));
+		hs.setCircuit("used up", usedUp());
+		assertEquals(1, hs.pruneAndCountIsolationKeys());
+		org.junit.Assert.assertFalse(hs.closeIdleCircuit());
+		hs.setCircuit("idle", circuit(20, false));
+		org.junit.Assert.assertTrue(hs.closeIdleCircuit());
+		assertNull(hs.getCircuit("idle"));
+	}
+
+	/* Circuits being opened count too, as for exit streams */
+	@Test
+	public void testAttemptsCount() {
+		final HiddenService hs = new HiddenService(new TorConfigImpl(), HSV3Address.parse(ONION));
+		final java.util.concurrent.FutureTask<HiddenServiceCircuit> attempt = new java.util.concurrent.FutureTask<HiddenServiceCircuit>(
+				new java.util.concurrent.Callable<HiddenServiceCircuit>() {
+					public HiddenServiceCircuit call() {
+						return null;
+					}
+				});
+		hs.setCircuit("a", liveCircuit());
+		hs.setPendingAttempt("a", attempt);
+		hs.setPendingAttempt("b", attempt);
+		hs.setPendingAttempt(null, attempt);
+		assertEquals(2, hs.pruneAndCountIsolationKeys());
+	}
 }
