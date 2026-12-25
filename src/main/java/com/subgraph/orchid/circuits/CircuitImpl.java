@@ -220,6 +220,39 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
      * it have ended (Tor's NEWNYM).  A circuit still being built is closed
      * when the build completes.
      */
+    /*
+     * The circuit of a stream with an isolation key of its own
+     * (StreamOptions.Builder#freshCircuit()): no other stream will use it.
+     * Once that stream has ended it no longer counts as an isolation group,
+     * and it is closed SINGLE_USE_LINGER_MILLIS later (3.6.0) rather than
+     * after MaxCircuitDirtiness.  Not at once: a DESTROY can overtake the
+     * last data of the stream in the relays' queues.
+     */
+    final static long SINGLE_USE_LINGER_MILLIS = 10 * 1000;
+    private volatile boolean singleUse;
+    /* System.nanoTime() when the last stream ended, once one has */
+    private volatile long lastStreamEnded;
+    private volatile boolean streamHasEnded;
+
+    public void setSingleUse() {
+        singleUse = true;
+    }
+
+    /* Called by CircuitIO when the circuit's last stream is gone */
+    void noteLastStreamEnded() {
+        lastStreamEnded = System.nanoTime();
+        streamHasEnded = true;
+    }
+
+    /** Whether the circuit was for one stream, which has ended. */
+    public boolean isUsedUp() {
+        return singleUse && streamHasEnded && getActiveStreams().isEmpty();
+    }
+
+    boolean isUsedUpAndMayClose() {
+        return isUsedUp() && System.nanoTime() - lastStreamEnded > SINGLE_USE_LINGER_MILLIS * 1000000;
+    }
+
     void retire() {
         final ConfluxSet c = conflux;
         if(c != null && c.isSecondary(this)) {

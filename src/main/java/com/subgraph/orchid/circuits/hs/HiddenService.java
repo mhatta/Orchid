@@ -9,6 +9,7 @@ import java.util.TreeMap;
 import com.subgraph.orchid.HiddenServiceCircuit;
 import com.subgraph.orchid.OnionServiceTimeoutException;
 import com.subgraph.orchid.TorConfig;
+import com.subgraph.orchid.circuits.CircuitImpl;
 
 /**
  * Client side state for one version 3 onion service: the identity key taken
@@ -264,6 +265,29 @@ public class HiddenService {
 	}
 
 	/**
+	 * Close the circuit of an isolation key that carries no stream, the one
+	 * first used longest ago, to make room for another key.  Up to 3.5.0 the
+	 * circuits of 64 keys, though none was in use, kept any other key from
+	 * the service until they grew too old.  False if all are in use.
+	 */
+	synchronized boolean closeIdleCircuit() {
+		String oldest = null;
+		int oldestAge = -1;
+		for(Map.Entry<String, HiddenServiceCircuit> e: circuits.entrySet()) {
+			final HiddenServiceCircuit c = e.getValue();
+			if(e.getKey() != null && c.getActiveStreams().isEmpty() && c.getSecondsDirty() > oldestAge) {
+				oldest = e.getKey();
+				oldestAge = c.getSecondsDirty();
+			}
+		}
+		if(oldest == null) {
+			return false;
+		}
+		circuits.remove(oldest).markForClose();
+		return true;
+	}
+
+	/**
 	 * Forget the circuits that are closed, and return the number of
 	 * isolation keys (other than null) that still have one.  The circuits
 	 * of keys that were no longer used used to stay in the table for as long
@@ -277,7 +301,7 @@ public class HiddenService {
 			final HiddenServiceCircuit c = e.getValue();
 			if(c == null || c.isMarkedForClose() || !c.isConnected()) {
 				it.remove();
-			} else if(e.getKey() != null) {
+			} else if(e.getKey() != null && !(c instanceof CircuitImpl && ((CircuitImpl) c).isUsedUp())) {
 				n++;
 			}
 		}

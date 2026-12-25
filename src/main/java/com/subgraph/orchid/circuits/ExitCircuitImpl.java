@@ -94,6 +94,9 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 			if(!isolationClaimed) {
 				isolationClaimed = true;
 				isolationKey = key;
+				if(com.subgraph.orchid.StreamOptions.isFreshKey(key)) {
+					setSingleUse();
+				}
 				return true;
 			}
 			return sameKey(isolationKey, key);

@@ -26,8 +26,10 @@ import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.StreamConnectFailedException;
+import com.subgraph.orchid.StreamOptions;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorException;
+import com.subgraph.orchid.circuits.CircuitImpl;
 import com.subgraph.orchid.circuits.CircuitManagerImpl;
 import com.subgraph.orchid.logging.Logger;
 
@@ -219,7 +221,9 @@ public class HiddenServiceManager {
                 attempt = pending;
             } else {
                 // One rendezvous circuit per isolation key, as many as for exit streams.
-                if(isolationKey != null && hs.pruneAndCountIsolationKeys() >= CircuitManagerImpl.MAX_ISOLATION_GROUPS) {
+                // The circuit of a key that is no longer in use makes room, as for them (3.6.0).
+                if(isolationKey != null && hs.pruneAndCountIsolationKeys() >= CircuitManagerImpl.MAX_ISOLATION_GROUPS
+                        && !hs.closeIdleCircuit()) {
                     throw new IsolationLimitException("Too many isolated streams open to "+ hs.getOnionAddressForLogging() +" at once",
                             CircuitManagerImpl.MAX_ISOLATION_GROUPS);
                 }
@@ -265,6 +269,10 @@ public class HiddenServiceManager {
                 final HiddenServiceCircuit c = openCircuitTo(hs);
                 if(c == null) {
                     throw new OpenFailedException("Failed to open circuit to "+ hs.getOnionAddressForLogging());
+                }
+                if(StreamOptions.isFreshKey(isolationKey) && c instanceof CircuitImpl) {
+                    // No other stream will come with this key
+                    ((CircuitImpl) c).setSingleUse();
                 }
                 hs.setCircuit(isolationKey, c);
                 return c;

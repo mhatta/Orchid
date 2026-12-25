@@ -75,4 +75,20 @@ public class IsolationGroupReclaimTest {
 		assertTrue(CircuitManagerImpl.chooseIdleIsolationGroup(Arrays.asList(a),
 				Collections.<StreamExitRequest>emptyList(), "dest=c").isEmpty());
 	}
+
+	/* freshCircuit(): a circuit whose only stream has ended is no group any more (3.6.0) */
+	@Test
+	public void testAUsedUpFreshCircuitIsNotCounted() {
+		final com.subgraph.orchid.StreamOptions fresh = com.subgraph.orchid.StreamOptions.builder().isolationKey("a").freshCircuit().build();
+		final ExitCircuitImpl a = claimed(fresh.effectiveIsolationKey());
+		final ExitCircuitImpl b = claimed("shared by several");
+		final List<StreamExitRequest> none = Collections.<StreamExitRequest>emptyList();
+		assertEquals("not used yet", 2, CircuitManagerImpl.isolationKeysInUse(Arrays.asList(a, b), none).size());
+		a.noteLastStreamEnded();
+		b.noteLastStreamEnded();
+		assertEquals(Collections.singleton("shared by several"), CircuitManagerImpl.isolationKeysInUse(Arrays.asList(a, b), none));
+		assertTrue(a.isUsedUp());
+		assertTrue("the last data is on its way", !a.isUsedUpAndMayClose());
+		assertTrue(!com.subgraph.orchid.StreamOptions.isFreshKey("fresh:1:a"));
+	}
 }

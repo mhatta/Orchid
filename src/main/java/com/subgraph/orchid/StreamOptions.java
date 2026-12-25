@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * @since 3.5.0
  */
 public final class StreamOptions {
+	private static final String FRESH_PREFIX = "\u0000fresh:";
 	private static final AtomicLong freshCounter = new AtomicLong();
 
 	/* What the stream would get from the old API: no constraint at all */
@@ -121,7 +122,17 @@ public final class StreamOptions {
 			return isolationKey;
 		}
 		// U+0000 cannot appear in a SOCKS user name or a key an application gives
-		return "\u0000fresh:"+ freshCounter.incrementAndGet() +":"+ (isolationKey == null ? "" : isolationKey);
+		return FRESH_PREFIX + freshCounter.incrementAndGet() +":"+ (isolationKey == null ? "" : isolationKey);
+	}
+
+	/**
+	 * Whether this isolation key was made for a single stream, by
+	 * {@link #effectiveIsolationKey()}.  For Orchid's own use.
+	 *
+	 * @since 3.6.0
+	 */
+	public static boolean isFreshKey(String isolationKey) {
+		return isolationKey != null && isolationKey.startsWith(FRESH_PREFIX);
 	}
 
 	@Override
@@ -172,8 +183,8 @@ public final class StreamOptions {
 		 * Give each stream (each socket of a factory) circuits of its own,
 		 * so that a site cannot tie two requests together by the exit and
 		 * circuit they came over.  Each such stream counts against the limit
-		 * of isolation groups ({@link IsolationLimitException}) while its
-		 * circuit is open; circuits of idle groups are closed to make room.
+		 * of isolation groups ({@link IsolationLimitException}) while it is
+		 * open; its circuit closes soon after it (since 3.6.0).
 		 */
 		public Builder freshCircuit() {
 			this.freshCircuit = true;

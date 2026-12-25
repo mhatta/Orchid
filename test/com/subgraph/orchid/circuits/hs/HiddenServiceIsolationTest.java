@@ -64,4 +64,34 @@ public class HiddenServiceIsolationTest {
 		assertEquals(2, hs.pruneAndCountIsolationKeys());
 		assertNull(hs.getCircuit("c"));
 	}
+
+	private static HiddenServiceCircuit circuit(int secondsDirty, boolean hasStream) {
+		final HiddenServiceCircuit c = createNiceMock(HiddenServiceCircuit.class);
+		expect(c.isConnected()).andStubReturn(true);
+		expect(c.getSecondsDirty()).andStubReturn(secondsDirty);
+		expect(c.getActiveStreams()).andStubReturn(hasStream
+				? java.util.Collections.singletonList(createNiceMock(com.subgraph.orchid.Stream.class))
+				: java.util.Collections.<com.subgraph.orchid.Stream>emptyList());
+		c.markForClose();
+		org.easymock.EasyMock.expectLastCall().asStub();
+		replay(c);
+		return c;
+	}
+
+	/* The circuits of keys no longer in use do not keep others out (3.6.0) */
+	@Test
+	public void testTheOldestIdleCircuitMakesRoom() {
+		final HiddenService hs = new HiddenService(new TorConfigImpl(), HSV3Address.parse(ONION));
+		hs.setCircuit(circuit(900, false));
+		hs.setCircuit("busy", circuit(800, true));
+		hs.setCircuit("old", circuit(300, false));
+		hs.setCircuit("new", circuit(20, false));
+		org.junit.Assert.assertTrue(hs.closeIdleCircuit());
+		assertNull(hs.getCircuit("old"));
+		org.junit.Assert.assertTrue(hs.closeIdleCircuit());
+		assertNull(hs.getCircuit("new"));
+		org.junit.Assert.assertFalse("only one in use and the shared one are left", hs.closeIdleCircuit());
+		assertEquals(1, hs.pruneAndCountIsolationKeys());
+		org.junit.Assert.assertNotNull(hs.getCircuit());
+	}
 }

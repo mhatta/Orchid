@@ -698,7 +698,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	static Set<String> isolationKeysInUse(Iterable<? extends Circuit> circuits, Iterable<StreamExitRequest> pending) {
 		final Set<String> keys = new HashSet<String>();
 		for(Circuit c: circuits) {
-			if(c instanceof ExitCircuitImpl && !c.isMarkedForClose()) {
+			if(c instanceof ExitCircuitImpl && !c.isMarkedForClose() && !((ExitCircuitImpl) c).isUsedUp()) {
 				final String k = ((ExitCircuitImpl) c).getClaimedIsolationKey();
 				if(k != null) {
 					keys.add(k);

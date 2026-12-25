@@ -178,12 +178,13 @@ public class CircuitCreationTask implements Runnable {
             @Override
             public boolean filter(Circuit circuit) {
                     // A leg of a conflux set ends with the leg its streams are on
-                    return !circuit.isMarkedForClose() && circuit.getSecondsDirty() > MAX_CIRCUIT_DIRTINESS
+                    return !circuit.isMarkedForClose() && (circuit.getSecondsDirty() > MAX_CIRCUIT_DIRTINESS
+                            || ((CircuitImpl) circuit).isUsedUpAndMayClose())
                             && !((CircuitImpl) circuit).isConfluxSecondaryLeg();
             }
         });
         for(Circuit c: circuits) {
-            logger.debug("Closing idle dirty circuit: "+ c);
+            logger.debug("Closing dirty or used-up circuit: "+ c);
             ((CircuitImpl)c).markForClose();
         }
     }

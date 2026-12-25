@@ -993,7 +993,10 @@ public class CircuitIO implements DashboardRenderable {
         boolean shouldClose;
         streamLock.lock();
         try {
-            streamMap.remove(stream.getStreamId());
+            final boolean removed = streamMap.remove(stream.getStreamId()) != null;
+            if(removed && streamMap.isEmpty()) {
+                circuit.noteLastStreamEnded();
+            }
             shouldClose = streamMap.isEmpty() && isMarkedForClose;
         } finally {
             streamLock.unlock();
