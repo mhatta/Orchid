@@ -31,7 +31,8 @@ https://bridges.torproject.org/ and put them, one a line, in
     ~/orchid-live/secret/webtunnel.txt
 
 Without them the bridge checks are skipped.  Bridges go away; when
-`obfs4` or `webtunnel` fails, look for new ones first.
+`obfs4` or `webtunnel` fails, look for new ones first.  (`moat` gets its own
+bridges, and keeps them to itself.)
 
 ## Results
 
@@ -59,6 +60,7 @@ Each run has a directory `~/orchid-live/runs/TIME`:
 | `obfs4-iat` | the same bridges with each `iat-mode` |
 | `obfs4-mixed`, `webtunnel-bad` | a bridge that does not work among those that do; why it did not |
 | `webtunnel-nodns`, `-doh` | DNS dropped: the reason is reported; an application's own lookup over HTTPS |
+| `moat` | bridges from Moat, through its fronts and not through Tor, and Orchid with them.  Asks the Tor Project's servers a few times: not for a loop |
 | `outage` | the network cut for 3 minutes, and back |
 | `offline`, `backoff` | no network, or a bridge that does not answer: no busy loop, no flood of messages |
 | `rounds`, `close-unstarted` | starting and stopping leaves no threads |

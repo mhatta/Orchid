@@ -17,7 +17,7 @@ set -u
 umask 077
 
 ALL="direct onion noconflux isolation family-default family-prefer6 family-only6 family-fallback
-skew diff obfs4 obfs4-iat obfs4-mixed webtunnel webtunnel-bad webtunnel-nodns webtunnel-doh
+skew diff obfs4 obfs4-iat obfs4-mixed webtunnel webtunnel-bad webtunnel-nodns webtunnel-doh moat
 outage offline backoff rounds close-unstarted"
 LONG="webtunnel-long cgo-cpu"
 
@@ -172,6 +172,9 @@ one() {
         [ $own_net ] || { skip "$1" "$NO_NET"; return; }
         if [ "$1" = webtunnel-long ]; then wrap=(in_net plain); LIMIT=60; else wrap=(in_net nodns); fi
         java_check "$1" "$secret/webtunnel.txt"; LIMIT= ;;
+    moat)
+        [ -z "${LIVE_TESTNET:-}" ] || { skip "$1" "a test network has no Moat"; return; }
+        java_check "$1" ;;
     outage)
         [ $own_net ] || { skip "$1" "$NO_NET"; return; }
         wrap=(in_net plain); java_check "$1" ;;
@@ -228,7 +231,7 @@ count() { grep -c "^$1" "$results"; }
     echo "# Live checks of $version"
     echo
     echo "$(date '+%Y-%m-%d %H:%M %Z'), $(java -version 2>&1 | grep -v 'Picked up' | head -1): $(count PASS) passed, $(count FAIL) failed, $(count SKIP) skipped"
-    for s in FAIL SKIP PASS; do
+    for s in FAIL SKIP PASS INFO; do
         grep -q "^$s" "$results" || continue
         echo; echo "## $s"; echo
         echo '| Check | What | Detail |'; echo '| --- | --- | --- |'

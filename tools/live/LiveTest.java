@@ -11,6 +11,9 @@ import com.subgraph.orchid.StreamOptions;
 import com.subgraph.orchid.TorClient;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorConfig.AutoBoolValue;
+import com.subgraph.orchid.transport.MoatClient;
+import com.subgraph.orchid.transport.MoatException;
+import com.subgraph.orchid.transport.MoatSettings;
 import com.subgraph.orchid.transport.WebTunnelTransport;
 
 import java.io.ByteArrayOutputStream;
@@ -147,6 +150,7 @@ public class LiveTest {
         case "webtunnel-nodns": return () -> noDns(arg);
         case "webtunnel-doh":   return () -> doh(arg);
         case "webtunnel-long":  return () -> longRun(arg);
+        case "moat":            return LiveTest::moat;
         case "outage":          return LiveTest::outage;
         case "offline":         return LiveTest::offline;
         case "backoff":         return LiveTest::backoff;
@@ -656,10 +660,15 @@ public class LiveTest {
     }
 
     static void badWebTunnel(String file) throws Exception {
-        final String line = lines(file).get(0);
+        final String line = workingLine(lines(file));
+        if(line == null) {
+            // The rest would "pass" with a bridge that is gone, or fail for it
+            check("one of the bridges works by itself", false, "none of them; look for new lines");
+            return;
+        }
         final Matcher m = Pattern.compile("url=(https://)([^/\\s]+)(\\S*)").matcher(line);
         if(!m.find()) {
-            throw new IOException("the first WebTunnel line has no https url=");
+            throw new IOException("the WebTunnel line has no https url=");
         }
         final String path = m.group(3);
         final char last = path.isEmpty() ? '/' : path.charAt(path.length() - 1);
@@ -692,6 +701,62 @@ public class LiveTest {
             without.close();
         }
         logHas("the server's name is not in the log", Pattern.quote(m.group(2)), false);
+    }
+
+    /* The first line that reaches the Tor network by itself, or null: bridges go away */
+    static String workingLine(List<String> lines) throws Exception {
+        final StringBuilder why = new StringBuilder();
+        for(String line: lines) {
+            final TorClient client = withBridges(newClient(), Collections.singletonList(line));
+            client.start();
+            try {
+                client.waitUntilReady(2 * MINUTE);
+                return line;
+            } catch(TimeoutException e) {
+                why.append(failures(client)).append(' ');
+            } finally {
+                client.close();
+            }
+        }
+        result("INFO", "no bridge works", why.toString());
+        return null;
+    }
+
+    /* Bridges from Moat (3.6.0), over its fronts and not over Tor, and Orchid with them */
+    static void moat() throws Exception {
+        final MoatClient moat = new MoatClient();
+        final MoatSettings[] got = new MoatSettings[1];
+        tryTo("Moat: the settings for China", 2, () -> {
+            got[0] = moat.requestSettings("cn");
+            return ok(!got[0].getSettings().isEmpty(), got[0].toString());
+        });
+        tryTo("Moat: the settings for the country of this address", 2, () -> {
+            try {
+                return moat.requestSettings(null).toString();
+            } catch(MoatException e) {
+                // Answers, too
+                if(e.getReason() == MoatException.Reason.NO_TRANSPORT || e.getReason() == MoatException.Reason.UNKNOWN_COUNTRY) {
+                    return e.getReason().toString();
+                }
+                throw e;
+            }
+        });
+        tryTo("Moat: the built-in bridges", 2, () -> {
+            final MoatSettings s = moat.requestBuiltin(MoatClient.DEFAULT_TRANSPORTS);
+            return ok(!s.getBridgeLines().isEmpty(), s.toString());
+        });
+        if(got[0] == null || got[0].getBridgeLines().isEmpty()) {
+            skip("Moat: Orchid with these bridges", "no lines");
+            return;
+        }
+        for(String l: got[0].getBridgeLines()) {
+            final Matcher m = Pattern.compile("url=https?://([^/\\s]+)").matcher(l);
+            if(m.find()) {
+                secrets.add(m.group(1));
+            }
+        }
+        final TorClient client = start(withBridges(newClient(), got[0].getBridgeLines()));
+        tryTo("Moat: IsTor with these bridges", 3, () -> isTor(viaClient(client)));
     }
 
     static String replaceUrl(String line, Matcher m, String url) {
@@ -736,6 +801,8 @@ public class LiveTest {
     /* The same network, with the server's name looked up over HTTPS */
     static void doh(String file) throws Exception {
         final TorClient client = newClient();
+        final java.util.concurrent.atomic.AtomicInteger answered = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicReference<String> why = new java.util.concurrent.atomic.AtomicReference<>("none failed");
         client.getConfig().registerTransport(new WebTunnelTransport(null, host -> {
             try {
                 final Reply r = request((h, p) -> new Socket(InetAddress.getByName(h), p),
@@ -746,16 +813,23 @@ public class LiveTest {
                     found.add(InetAddress.getByName(m.group(1)));
                 }
                 if(found.isEmpty()) {
+                    why.set("HTTP "+ r.status +", no A record");
                     throw new java.net.UnknownHostException("no A record");
                 }
+                answered.incrementAndGet();
                 return found.toArray(new InetAddress[0]);
             } catch(java.net.UnknownHostException e) {
                 throw e;
             } catch(Exception e) {
+                why.set(e.getClass().getSimpleName());
                 throw new java.net.UnknownHostException(e.getClass().getSimpleName());
             }
         }));
-        start(withBridges(client, lines(file)));
+        try {
+            start(withBridges(client, lines(file)));
+        } finally {
+            result("INFO", "names over HTTPS", answered.get() +" lookups answered; the last failure: "+ why.get());
+        }
         tryTo("DNS dropped, names over HTTPS: IsTor", 3, () -> isTor(viaClient(client)));
     }
 
@@ -953,6 +1027,11 @@ public class LiveTest {
         check("connections only to the bridges", !to.isEmpty() && elsewhere == 0, to.size() +" addresses, "+ elsewhere +" elsewhere");
         // A resolver may add the search domain of the network
         final long others = names.stream().filter(n -> hosts.stream().noneMatch(h -> n.equals(h) || n.startsWith(h +"."))).count();
+        if(names.isEmpty() && !hosts.isEmpty()) {
+            // Asked through a daemon (nscd, systemd-resolved) that strace does not see
+            skip("DNS asked only for the bridges' servers", "no DNS question was seen");
+            return;
+        }
         check("DNS asked only for the bridges' servers", others == 0, names.size() +" names seen, "+ others +" others");
     }
 
@@ -1164,7 +1243,8 @@ public class LiveTest {
             final OutputStream o = s.getOutputStream();
             final String path = (u.getRawPath().isEmpty() ? "/" : u.getRawPath()) + (u.getRawQuery() == null ? "" : "?"+ u.getRawQuery());
             o.write(((upload > 0 ? "POST " : "GET ") + path +" HTTP/1.1\r\nHost: "+ u.getHost()
-                    +"\r\nUser-Agent: curl/8.0\r\nAccept: */*\r\nConnection: close\r\n"+ headers
+                    +"\r\nUser-Agent: curl/8.0\r\nConnection: close\r\n"
+                    + (headers.contains("Accept: ") ? "" : "Accept: */*\r\n") + headers
                     + (upload > 0 ? "Content-Type: application/octet-stream\r\nContent-Length: "+ upload +"\r\n" : "")
                     +"\r\n").getBytes(StandardCharsets.US_ASCII));
             final byte[] buffer = new byte[16384];
