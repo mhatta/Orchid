@@ -127,4 +127,87 @@ public class HttpConnectionLimitsTest {
 		}
 		assertRejected(connection(response(sb.toString(), new byte[0]), 1000), "headers exceed");
 	}
+
+	/* As a stream of a circuit: a read ends when the stream is closed, or after its read timeout */
+	private static final class SlowStream extends java.io.InputStream {
+		private final int everyMillis;	// 0: never a byte
+		private volatile int timeout;
+		private boolean closed;
+
+		SlowStream(int everyMillis) {
+			this.everyMillis = everyMillis;
+		}
+
+		@Override
+		public synchronized int read() throws IOException {
+			final int wait = (everyMillis > 0) ? everyMillis : timeout;
+			try {
+				final long end = System.nanoTime() + wait * 1000000L;
+				while(!closed && (wait == 0 || System.nanoTime() < end)) {
+					wait((wait == 0) ? 0 : 20);
+				}
+			} catch(InterruptedException e) {
+				throw new IOException("interrupted");
+			}
+			if(closed) {
+				return -1;
+			}
+			if(everyMillis > 0) {
+				return 'a';
+			}
+			throw new java.net.SocketTimeoutException("Read timed out");
+		}
+
+		@Override
+		public synchronized void close() {
+			closed = true;
+			notifyAll();
+		}
+	}
+
+	private static void givesUp(final SlowStream in, String head) throws Exception {
+		final CircuitNode node = createNiceMock(CircuitNode.class);
+		final Circuit circuit = createNiceMock(Circuit.class);
+		expect(circuit.getFinalCircuitNode()).andStubReturn(node);
+		replay(node, circuit);
+		final java.io.InputStream all = new java.io.SequenceInputStream(new ByteArrayInputStream(head.getBytes(ASCII)), in);
+		final Stream stream = (Stream) java.lang.reflect.Proxy.newProxyInstance(Stream.class.getClassLoader(), new Class<?>[] { Stream.class },
+				new java.lang.reflect.InvocationHandler() {
+					public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] args) {
+						if(m.getName().equals("getInputStream")) {
+							return all;
+						} else if(m.getName().equals("getCircuit")) {
+							return circuit;
+						} else if(m.getName().equals("setReadTimeout")) {
+							in.timeout = (Integer) args[0];
+						} else if(m.getName().equals("close")) {
+							in.close();
+						}
+						return null;
+					}
+				});
+		final HttpConnection http = new HttpConnection(stream, false, 1000000);
+		http.setTimeLimits(300, 1000);
+		final long start = System.nanoTime();
+		try {
+			http.readResponse();
+			fail("a response");
+		} catch(java.net.SocketTimeoutException expected) {
+		}
+		assertTrue((System.nanoTime() - start) / 1000000 < 5000);
+	}
+
+	/* A directory that opens the stream and says no more, or stops in the middle */
+	@Test(timeout = 20000)
+	public void testASilentDirectory() throws Exception {
+		givesUp(new SlowStream(0), "");
+		givesUp(new SlowStream(0), "HTTP/1.0 200 OK\r\nContent-Length: 500\r\n\r\nabc");
+	}
+
+	/* A byte now and then: no body cut short is taken for a whole one */
+	@Test(timeout = 20000)
+	public void testADirectoryThatTrickles() throws Exception {
+		givesUp(new SlowStream(100), "");
+		givesUp(new SlowStream(100), "HTTP/1.0 200 OK\r\n\r\nabc");
+	}
 }

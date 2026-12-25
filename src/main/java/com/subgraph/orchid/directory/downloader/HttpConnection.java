@@ -2,9 +2,11 @@ package com.subgraph.orchid.directory.downloader;
 
 import com.subgraph.orchid.ApplicationProperties;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.util.HashMap;
@@ -17,6 +19,7 @@ import java.util.zip.Inflater;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.misc.SocketDeadline;
 
 public class HttpConnection {
     private static final Logger logger = Logger.getInstance(HttpConnection.class);
@@ -41,6 +44,19 @@ public class HttpConnection {
     final static int MAX_HEADERS_SIZE = 50000;
     /** Default limit on a response body, before and after decompression. */
     public final static int DEFAULT_MAX_BODY_SIZE = 16 * 1024 * 1024;
+    /*
+     * Limits on how long it may take, so that a directory that opens the
+     * stream and then says nothing, or a byte now and then, is given up for
+     * another (3.6.0).  There were none: such a guard stopped the updates of
+     * the consensus, and such an HSDir kept its onion service out of reach,
+     * for as long as the connection lasted.
+     */
+    /** Longest wait for more of a response, in milliseconds. */
+    final static int DEFAULT_STALL_MILLIS = 60 * 1000;
+    /** Most time for a whole response, in milliseconds. */
+    final static int DEFAULT_TOTAL_MILLIS = 10 * 60 * 1000;
+    private int stallMillis = DEFAULT_STALL_MILLIS;
+    private int totalMillis = DEFAULT_TOTAL_MILLIS;
     private final String hostname;
     private final Stream stream;
     private final InputStream input;
@@ -127,10 +143,53 @@ public class HttpConnection {
         }
     }
 
+    /**
+     * How long {@link #readResponse()} waits for more of the response, and
+     * for all of it, in milliseconds.
+     *
+     * @since 3.6.0
+     */
+    public void setTimeLimits(int stallMillis, int totalMillis) {
+        if(stallMillis <= 0 || totalMillis <= 0) {
+            throw new IllegalArgumentException("The limits must be positive");
+        }
+        this.stallMillis = stallMillis;
+        this.totalMillis = totalMillis;
+    }
+
     public void readResponse() throws IOException, DirectoryRequestFailedException {
-        readStatusLine();
-        readHeaders();
-        readBody();
+        try {
+            stream.setReadTimeout(Math.min(stallMillis, totalMillis));
+        } catch (UnsupportedOperationException e) {
+            // Another implementation of Stream: the limit below will do
+        }
+        final SocketDeadline limit = SocketDeadline.start(System.currentTimeMillis() + totalMillis, new Closeable() {
+            public void close() {
+                stream.close();
+            }
+        });
+        try {
+            readStatusLine();
+            readHeaders();
+            readBody();
+        } catch (IOException e) {
+            throw limit.end() ? tooSlow() : e;
+        } catch (DirectoryRequestFailedException e) {
+            if(limit.end()) {
+                throw tooSlow();
+            }
+            throw e;
+        } finally {
+            limit.end();
+        }
+        if(limit.end()) {
+            // The stream was closed under us: the end of the body may be missing
+            throw tooSlow();
+        }
+    }
+
+    private static IOException tooSlow() {
+        return new SocketTimeoutException("The directory took too long to answer");
     }
 
     public int getStatusCode() {
