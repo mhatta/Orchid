@@ -264,6 +264,8 @@ public class DirectoryDownloadTask implements Runnable {
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 failed("Failed to download current consensus document: "+ e.getMessage(), null);
+            } catch (RuntimeException e) {
+                failed("Failed to download current consensus document: "+ e, e);
             } finally {
                 isDownloadingConsensus = false;
                 if(succeeded) {
@@ -293,6 +295,8 @@ public class DirectoryDownloadTask implements Runnable {
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 failed("Failed to download router descriptors: "+ e.getMessage(), null);
+            } catch (RuntimeException e) {
+                failed("Failed to download router descriptors: "+ e, e);
             } finally {
                 outstandingDescriptorTasks.decrementAndGet();
                 if(succeeded) {
@@ -313,6 +317,8 @@ public class DirectoryDownloadTask implements Runnable {
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 failed("Failed to download key certificates: "+ e.getMessage(), e);
+            } catch (RuntimeException e) {
+                failed("Failed to download key certificates: "+ e, e);
             } finally {
                 isDownloadingCertificates = false;
                 if(succeeded) {

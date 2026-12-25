@@ -317,6 +317,14 @@ public class HttpConnection {
                 }
                 output.write(decompressBuffer, 0, n);
             }
+            if(!decompressor.finished()) {
+                /*
+                 * There is no Content-Length to tell that a directory, or
+                 * the circuit to it, ended early, but the compression can.
+                 * The part that came was taken for the whole (up to 3.5.0).
+                 */
+                throw new DirectoryRequestFailedException("The compressed response ended early, after "+ buffer.length +" bytes");
+            }
             return output.toByteArray();
         } catch (DataFormatException e) {
             throw new IOException("Error decompressing http body: "+ e);

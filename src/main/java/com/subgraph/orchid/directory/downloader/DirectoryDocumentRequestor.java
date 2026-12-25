@@ -72,7 +72,8 @@ public class DirectoryDocumentRequestor {
 		if(result.size() == 1) {
 			return result.get(0);
 		}
-		return null;
+		// Up to 3.5.0 null, which ended the download with a NullPointerException
+		throw new DirectoryRequestFailedException("Expected one document from the directory, got "+ result.size());
 	}
 	
 	private <T> List<T> fetchDocuments(DocumentFetcher<T> fetcher, int purpose) throws DirectoryRequestFailedException {

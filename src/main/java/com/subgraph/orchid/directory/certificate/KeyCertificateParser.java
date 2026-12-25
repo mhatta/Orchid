@@ -68,8 +68,10 @@ public class KeyCertificateParser implements DocumentParser<KeyCertificate> {
 		try {
 			fieldParser.processDocument();
 			return true;
-		} catch(TorParsingException e) {
-			resultHandler.parsingError(e.getMessage());
+		} catch(RuntimeException e) {
+			// Mostly TorParsingException, but not only: a line cut short can
+			// give a digest of the wrong length, for example (3.6.0)
+			resultHandler.parsingError((e.getMessage() == null) ? e.toString() : e.getMessage());
 			return false;
 		}
 	}

@@ -60,4 +60,19 @@ public class DirectoryImplTest {
 		assertEquals(builtIn, DirectoryImpl.bootstrapFallbacks(true, builtIn));
 		assertTrue(DirectoryImpl.bootstrapFallbacks(false, builtIn).isEmpty());
 	}
+
+	/* A cached consensus cut short is passed over: it must not end the thread that then downloads one */
+	@Test
+	public void testACachedConsensusCutShort() throws Exception {
+		final File dir = emptyDataDirectory();
+		final String whole = com.subgraph.orchid.directory.consensus.ConsensusDocumentParserTest.consensus("params bwauthpid=1");
+		final int cut = whole.indexOf("r ExampleRelay ") + "r ExampleRelay ".length() + 20;
+		final java.io.FileOutputStream out = new java.io.FileOutputStream(new File(dir, com.subgraph.orchid.DirectoryStore.CacheFile.CONSENSUS_MICRODESC.getFilename()));
+		out.write(whole.substring(0, cut).getBytes("ISO-8859-1"));
+		out.close();
+		final DirectoryImpl directory = createDirectory(dir);
+		directory.loadFromStore();
+		directory.waitUntilLoaded();
+		assertNull(directory.getCurrentConsensusDocument());
+	}
 }

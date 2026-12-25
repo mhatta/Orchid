@@ -210,4 +210,39 @@ public class HttpConnectionLimitsTest {
 		givesUp(new SlowStream(100), "");
 		givesUp(new SlowStream(100), "HTTP/1.0 200 OK\r\n\r\nabc");
 	}
+
+	/* The compression tells that the end is missing: up to 3.5.0 the part that came was the whole body */
+	@Test
+	public void testACompressedResponseCutShort() throws Exception {
+		final StringBuilder text = new StringBuilder();
+		for(int i = 0; i < 2000; i++) {
+			text.append("r relay").append(i * 7919 % 10007).append('\n');
+		}
+		final byte[] whole = deflate(text.toString().getBytes(ASCII));
+		final HttpConnection http = connection(response("Content-Encoding: deflate\r\n", whole), 100000);
+		http.readResponse();
+		assertEquals(text.length(), http.getMessageBody().remaining());
+		for(int n: new int[] { 0, 1, whole.length / 2, whole.length - 1 }) {
+			assertRejected(connection(response("Content-Encoding: deflate\r\n", Arrays.copyOf(whole, n)), 100000), "ended early");
+		}
+	}
+
+	@Test
+	public void testNoConsensusInTheResponse() throws Exception {
+		final com.subgraph.orchid.DirectoryCircuit circuit = createNiceMock(com.subgraph.orchid.DirectoryCircuit.class);
+		final CircuitNode node = createNiceMock(CircuitNode.class);
+		final Stream stream = createNiceMock(Stream.class);
+		expect(circuit.getFinalCircuitNode()).andStubReturn(node);
+		expect(circuit.openDirectoryStream(org.easymock.EasyMock.anyLong(), org.easymock.EasyMock.anyBoolean())).andStubReturn(stream);
+		expect(stream.getInputStream()).andStubReturn(new ByteArrayInputStream(response("", new byte[0])));
+		expect(stream.getOutputStream()).andStubReturn(new ByteArrayOutputStream());
+		expect(stream.getCircuit()).andStubReturn(circuit);
+		replay(circuit, node, stream);
+		try {
+			new DirectoryDocumentRequestor(circuit).downloadCurrentConsensus(true);
+			fail("a consensus");
+		} catch(DirectoryRequestFailedException e) {
+			assertTrue(e.getMessage(), e.getMessage().contains("got 0"));
+		}
+	}
 }

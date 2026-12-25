@@ -43,7 +43,7 @@ public class ConsensusDocumentParserTest {
 		return b;
 	}
 
-	static String consensus(String paramsLine) {
+	public static String consensus(String paramsLine) {
 		final StringBuilder sb = new StringBuilder();
 		sb.append("network-status-version 3 microdesc\n");
 		sb.append("vote-status consensus\n");
@@ -185,5 +185,21 @@ public class ConsensusDocumentParserTest {
 		final BasicDocumentParsingResult<ConsensusDocument> result = parse(text);
 		assertTrue("parse failed: "+ result.getMessage(), result.isOkay());
 		assertEquals(1, result.getDocument().getRouterStatusEntries().size());
+	}
+
+	/*
+	 * Cut off anywhere, as by a relay that ends a slow download early: an
+	 * error, or a document, but no exception.  A cut in the "r" line gave a
+	 * TorException for the length of the digest up to 3.5.0.
+	 */
+	@Test
+	public void testAConsensusCutShortGivesNoException() {
+		final byte[] whole = consensus("params bwauthpid=1").getBytes(ASCII);
+		boolean errors = false;
+		for(int n = 0; n < whole.length; n++) {
+			final BasicDocumentParsingResult<ConsensusDocument> result = new BasicDocumentParsingResult<ConsensusDocument>();
+			errors |= !new ConsensusDocumentParser(new DocumentFieldParserImpl(ByteBuffer.wrap(Arrays.copyOf(whole, n)))).parse(result);
+		}
+		assertTrue(errors);
 	}
 }

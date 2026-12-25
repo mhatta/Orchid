@@ -1,7 +1,6 @@
 package com.subgraph.orchid.directory.router;
 
 import com.subgraph.orchid.RouterMicrodescriptor;
-import com.subgraph.orchid.TorParsingException;
 import com.subgraph.orchid.crypto.TorMessageDigest;
 import com.subgraph.orchid.directory.parsing.BasicDocumentParsingResult;
 import com.subgraph.orchid.directory.parsing.DocumentFieldParser;
@@ -41,8 +40,10 @@ public class RouterMicrodescriptorParser implements DocumentParser<RouterMicrode
 		try {
 			fieldParser.processDocument();
 			return true;
-		} catch(TorParsingException e) {
-			resultHandler.parsingError(e.getMessage());
+		} catch(RuntimeException e) {
+			// Mostly TorParsingException, but not only: a line cut short can
+			// give a digest of the wrong length, for example (3.6.0)
+			resultHandler.parsingError((e.getMessage() == null) ? e.toString() : e.getMessage());
 			return false;
 		}
 	}
