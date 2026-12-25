@@ -7,6 +7,7 @@ import com.subgraph.orchid.Router;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorException;
 import com.subgraph.orchid.geoip.CountryCodeService;
+import com.subgraph.orchid.logging.Logger;
 
 /**
  * The relays that ExcludeNodes, ExcludeExitNodes, EntryNodes and ExitNodes
@@ -17,6 +18,8 @@ import com.subgraph.orchid.geoip.CountryCodeService;
 public class TorConfigNodeFilter {
 	
 	/* The configuration file variable names, as used in messages */
+	private static final Logger logger = Logger.getInstance(TorConfigNodeFilter.class);
+
 	private final static String EXCLUDE_NODES_FILTER = "ExcludeNodes";
 	private final static String EXCLUDE_EXIT_NODES_FILTER = "ExcludeExitNodes";
 	private final static String ENTRY_NODES_FILTER = "EntryNodes";
@@ -24,6 +27,21 @@ public class TorConfigNodeFilter {
 	
 	/* The filter of one list, made again when the list has changed */
 	private static final class CachedFilter {
+		private final String name;
+
+		CachedFilter(String name) {
+			this.name = name;
+		}
+
+		/* TorClient#start() refuses such entries, but the list can change later */
+		private void warnOfUnreadable(List<String> strings) {
+			for(String s: strings) {
+				if(!ConfigNodeFilter.isReadable(s)) {
+					logger.warn("An entry of "+ name +" cannot be read and matches no relay: "+ s);
+				}
+			}
+		}
+
 		private static final class Entry {
 			final List<String> strings;
 			final ConfigNodeFilter filter;
@@ -42,21 +60,52 @@ public class TorConfigNodeFilter {
 				// A copy: the caller may change its list
 				e = new Entry(current == null ? new ArrayList<String>() : new ArrayList<String>(current));
 				entry = e;
+				warnOfUnreadable(e.strings);
 			}
 			return e.filter;
 		}
 	}
 
 	private final TorConfig config;
-	private final CachedFilter excludeNodes = new CachedFilter();
-	private final CachedFilter excludeExitNodes = new CachedFilter();
-	private final CachedFilter entryNodes = new CachedFilter();
-	private final CachedFilter exitNodes = new CachedFilter();
+	private final CachedFilter excludeNodes = new CachedFilter(EXCLUDE_NODES_FILTER);
+	private final CachedFilter excludeExitNodes = new CachedFilter(EXCLUDE_EXIT_NODES_FILTER);
+	private final CachedFilter entryNodes = new CachedFilter(ENTRY_NODES_FILTER);
+	private final CachedFilter exitNodes = new CachedFilter(EXIT_NODES_FILTER);
 	
 	public TorConfigNodeFilter(TorConfig config) {
 		this.config = config;
 	}
 	
+	/**
+	 * Refuse a configuration with an entry in a node filter that cannot be
+	 * read, such as a country code of three letters: the relays it was meant
+	 * to exclude would be used.
+	 *
+	 * @throws TorException naming the options and entries
+	 * @since 3.6.0
+	 */
+	public static void checkEntries(TorConfig config) {
+		final List<String> bad = new ArrayList<String>();
+		addUnreadable(bad, EXCLUDE_NODES_FILTER, config.getExcludeNodes());
+		addUnreadable(bad, EXCLUDE_EXIT_NODES_FILTER, config.getExcludeExitNodes());
+		addUnreadable(bad, ENTRY_NODES_FILTER, config.getEntryNodes());
+		addUnreadable(bad, EXIT_NODES_FILTER, config.getExitNodes());
+		if(!bad.isEmpty()) {
+			throw new TorException("Entries of node filters that are no fingerprint, nickname, IPv4 address or network, or {country code}: "+ bad);
+		}
+	}
+
+	private static void addUnreadable(List<String> bad, String name, List<String> filterStrings) {
+		if(filterStrings == null) {
+			return;
+		}
+		for(String s: filterStrings) {
+			if(!ConfigNodeFilter.isReadable(s)) {
+				bad.add(name +" "+ s);
+			}
+		}
+	}
+
 	/**
 	 * Refuse a configuration whose node filters name countries when there
 	 * is no geoip database.  Without one every relay's country is

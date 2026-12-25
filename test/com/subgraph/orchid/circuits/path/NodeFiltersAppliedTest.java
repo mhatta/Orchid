@@ -25,7 +25,7 @@ import com.subgraph.orchid.data.IPv4Address;
  * ExitNodes and the lists like it take effect when they are set after the
  * path chooser was made, as an application must (TorClient makes it in its
  * constructor, before getConfig() can be called), and ExcludeNodes applies
- * to every position.  Until 3.5.1 neither was so.
+ * to every position.  Up to 3.5.0 neither was so.
  */
 public class NodeFiltersAppliedTest {
 	private static final int TRIES = 300;
@@ -75,6 +75,13 @@ public class NodeFiltersAppliedTest {
 		assertEquals(countries("DE"), exits());
 		list.set(0, "{fr}");
 		assertEquals(countries("FR"), exits());
+	}
+
+	/* Only entries that cannot be read: no exit, rather than any (3.6.0) */
+	@Test
+	public void testAListThatCannotBeReadIsNotAnEmptyOne() {
+		config.setExitNodes(Arrays.asList("{deu}"));
+		assertNull(chooser.chooseExitNodeForTargets(Collections.<com.subgraph.orchid.data.exitpolicy.ExitTarget>emptyList()));
 	}
 
 	private Set<String> exits() {

@@ -86,6 +86,7 @@ public class TorClient implements AutoCloseable {
             }
             logger.info("Starting Orchid (version: "+ Tor.getFullVersion() +")");
             verifyUnlimitedStrengthPolicyInstalled();
+            TorConfigNodeFilter.checkEntries(config);
             TorConfigNodeFilter.checkCountryCodes(config);
             if(usesDataDirectory) {
                     DataDirectory.prepare(config.getDataDirectory());

@@ -60,4 +60,22 @@ public class TorConfigNodeFilterCountryCodeTest {
 		TorConfigNodeFilter.checkCountryCodes(config, false);
 		TorConfigNodeFilter.checkCountryCodes(new TorConfigImpl(), false);
 	}
+
+	@Test
+	public void testEntriesThatCannotBeReadAreRefused() {
+		final TorConfig config = new TorConfigImpl();
+		config.setExcludeNodes(Arrays.asList("$0123456789ABCDEF0123456789ABCDEF01234567", "$0123456789ABCDEF0123456789ABCDEF01234567~name",
+				"0123456789abcdef0123456789abcdef01234567", "1.2.3.4", "1.2.3.0/24", "badrelay", "{??}", "{ru}"));
+		TorConfigNodeFilter.checkEntries(config);
+		config.setExitNodes(Arrays.asList("{deu}"));
+		config.setExcludeExitNodes(Arrays.asList("$0123", "1.2.3.256"));
+		try {
+			TorConfigNodeFilter.checkEntries(config);
+			fail("accepted");
+		} catch(TorException e) {
+			for(String s: new String[] { "ExitNodes {deu}", "ExcludeExitNodes $0123", "ExcludeExitNodes 1.2.3.256" }) {
+				assertTrue(e.getMessage(), e.getMessage().contains(s));
+			}
+		}
+	}
 }

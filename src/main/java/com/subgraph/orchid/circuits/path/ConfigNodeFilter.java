@@ -122,9 +122,23 @@ public class ConfigNodeFilter implements RouterFilter {
 		return ROUTERNAME_PATTERN.matcher(s).matches();
 	}
 
+	/* A relay as Tor also writes it: $fingerprint, with =nickname or ~nickname after it */
+	private final static Pattern DOLLAR_IDENTITY_PATTERN = Pattern.compile("^\\$([A-Fa-f0-9]{40})([=~]\\w{1,19})?$");
+
+	/* Whether an entry can be read: one that cannot names no relay at all */
+	static boolean isReadable(String s) {
+		return createFilterFor(s) != null;
+	}
+
+	/* null if the entry cannot be read */
 	static RouterFilter createFilterFor(String s) {
-		if(isAddressString(s)) {
+		final Matcher dollar = DOLLAR_IDENTITY_PATTERN.matcher(s);
+		if(dollar.matches()) {
+			return createIdentityFilter(dollar.group(1));
+		} else if(isAddressString(s)) {
 			return createAddressFilter(s);
+		} else if(isAddressString(s + "/32")) {
+			return createAddressFilter(s + "/32");
 		} else if(isCountryCodeString(s)) {
 			return createCountryCodeFilter(s);
 		} else if(isIdentityString(s)) {
@@ -178,13 +192,16 @@ public class ConfigNodeFilter implements RouterFilter {
 				filters.add(f);
 			}
 		}
-		return new ConfigNodeFilter(filters);
+		return new ConfigNodeFilter(filters, stringList.isEmpty());
 	}
 
 	private final List<RouterFilter> filterList;
 	
-	private ConfigNodeFilter(List<RouterFilter> filterList) {
+	private final boolean isEmpty;
+
+	private ConfigNodeFilter(List<RouterFilter> filterList, boolean isEmpty) {
 		this.filterList = filterList;
+		this.isEmpty = isEmpty;
 	}
 
 	public boolean filter(Router router) {
@@ -196,7 +213,12 @@ public class ConfigNodeFilter implements RouterFilter {
 		return false;
 	}
 	
+	/*
+	 * Whether the list has no entries.  Not one whose entries cannot be read:
+	 * ExitNodes with a single mistyped entry would then allow every exit, as
+	 * it did up to 3.5.0.
+	 */
 	boolean isEmpty() {
-		return filterList.isEmpty();
+		return isEmpty;
 	}
 }

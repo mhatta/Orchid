@@ -96,7 +96,7 @@ public interface TorConfig {
 	 * <p>This list and those of ExcludeExitNodes, ExitNodes and EntryNodes
 	 * are read whenever a relay is chosen, so they can be set before or
 	 * after {@link TorClient#start()}; circuits already built stay as they
-	 * are.  Before 3.5.1 they had no effect when set on
+	 * are.  Up to 3.5.0 they had no effect when set on
 	 * {@link TorClient#getConfig()}, and this one did not apply to middle
 	 * relays.
 	 */
