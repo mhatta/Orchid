@@ -25,6 +25,26 @@ import com.subgraph.orchid.dashboard.DashboardRenderable;
 import com.subgraph.orchid.dashboard.DashboardRenderer;
 import com.subgraph.orchid.logging.Logger;
 
+/**
+ * What goes in and out on a circuit.
+ * <p>
+ * Locks of the circuits, in the order in which a thread may take them (it
+ * may leave some out, but not go back):
+ * <ol>
+ * <li>{@code ConfluxSet.recvLock}: the order of the cells received on a set</li>
+ * <li>{@code CircuitIO.streamLock}: the streams of a circuit</li>
+ * <li>{@code StreamImpl.windowLock}: a stream's window, XOFF and XON</li>
+ * <li>{@code ConfluxSet.sendLock}: the leg to send on, and its sequence numbers</li>
+ * <li>{@code CircuitIO.relaySendLock}: the order of digests, windows and cells sent</li>
+ * <li>{@code CircuitNodeImpl.windowLock} and {@code ConfluxSet.windowSignal}:
+ *     the windows of a hop, and news of them.  Nothing is taken inside</li>
+ * <li>the output lock of the connection, in which a write may block</li>
+ * </ol>
+ * So a circuit must not be closed with any of them held, since that takes
+ * the locks of its streams: a thread that has one uses destroyCircuitLater().
+ * And no wait for a window happens with any of 1 to 5 held, since the thread
+ * that reads cells needs them to receive the SENDME that opens it.
+ */
 public class CircuitIO implements DashboardRenderable {
     private static final Logger logger = Logger.getInstance(CircuitIO.class);
     final static long CIRCUIT_BUILD_TIMEOUT_MS = 30 * 1000;
