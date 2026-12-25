@@ -155,6 +155,13 @@ public class CircuitPathChooser {
 		}
 	}
 
+	/** The attempt to make the first hop of a circuit ended, whether or not that said anything about the router. */
+	public void firstHopGivenUp(Router firstHop) {
+		if(useEntryGuards) {
+			entryGuards.guardGivenUp(firstHop);
+		}
+	}
+
 	/** The first hop of a circuit was created. */
 	public void firstHopCreated(Router firstHop) {
 		if(useEntryGuards) {

@@ -43,6 +43,13 @@ public class CircuitCreationRequest implements CircuitBuildHandler {
 		}
 	}
 
+	/* The attempt is over; without a verdict above, the guard is as before it */
+	void firstHopGivenUp(Router firstHop) {
+		if(pathChooser != null && firstHop != null) {
+			pathChooser.firstHopGivenUp(firstHop);
+		}
+	}
+
 	void firstHopCreated(Router firstHop) {
 		if(pathChooser != null && firstHop != null) {
 			pathChooser.firstHopCreated(firstHop);

@@ -189,6 +189,19 @@ public class EntryGuards {
         }
     }
 
+    /**
+     * An attempt to use router, chosen as a guard, ended without a verdict on
+     * it.  It is no longer pending: else the next guard would be taken.
+     */
+    public void guardGivenUp(Router router) {
+        synchronized (lock) {
+            final SampledGuard g = find(router);
+            if(g != null) {
+                g.setPending(false);
+            }
+        }
+    }
+
     /** The first hop of a circuit through router, chosen as a guard, was created. */
     public void guardReachable(Router router) {
         synchronized (lock) {

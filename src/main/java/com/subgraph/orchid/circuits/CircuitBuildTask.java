@@ -23,6 +23,7 @@ public class CircuitBuildTask implements Runnable {
     private final CircuitExtender extender;
 
     private Connection connection = null;
+    private Router firstRouter = null;
 
     public CircuitBuildTask(CircuitCreationRequest request, ConnectionCache connectionCache) {
         this(request, connectionCache, null);
@@ -37,7 +38,6 @@ public class CircuitBuildTask implements Runnable {
     }
 
     public void run() {
-        Router firstRouter = null;
         try {
             circuit.notifyCircuitBuildStart();
             creationRequest.choosePath();
@@ -91,12 +91,23 @@ public class CircuitBuildTask implements Runnable {
         return sb.toString();
     }
 
+    /*
+     * First of all, since whoever hears of the failure may choose a guard for
+     * another circuit at once (3.6.0).  Changes nothing if the guard was
+     * blamed, or answered.
+     */
+    private void giveUpFirstHop() {
+        creationRequest.firstHopGivenUp(firstRouter);
+    }
+
     private void connectionFailed(String message) {
+        giveUpFirstHop();
         creationRequest.connectionFailed(message);
         circuit.notifyCircuitBuildFailed();
     }
 
     private void circuitBuildFailed(String message) {
+        giveUpFirstHop();
         creationRequest.circuitBuildFailed(message);
         circuit.notifyCircuitBuildFailed();
         if(connection != null) {

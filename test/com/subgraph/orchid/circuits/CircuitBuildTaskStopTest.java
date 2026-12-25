@@ -180,4 +180,25 @@ public class CircuitBuildTaskStopTest {
 		connectionFails(new com.subgraph.orchid.ConnectionAbandonedException("closed"), false);
 		connectionFails(new com.subgraph.orchid.ConnectionFailedException("refused"), true);
 	}
+
+	/* The guard is free again before anyone hears that the build failed, and may choose one */
+	@Test
+	public void testAGuardGivenUpIsFreeBeforeTheFailureIsKnown() throws Exception {
+		final CircuitImpl circuit = createNiceMock(CircuitImpl.class);
+		final Router router = createNiceMock(Router.class);
+		final CircuitCreationRequest request = org.easymock.EasyMock.createStrictMock(CircuitCreationRequest.class);
+		expect(request.getCircuit()).andStubReturn(circuit);
+		expect(request.getPathElement(0)).andStubReturn(router);
+		expect(request.getPath()).andStubReturn(new ArrayList<Router>());
+		expect(request.isDirectoryCircuit()).andStubReturn(false);
+		request.choosePath();
+		request.firstHopGivenUp(router);
+		request.connectionFailed(anyString());
+		final ConnectionCache cache = createNiceMock(ConnectionCache.class);
+		expect(cache.getConnectionTo(anyObject(Router.class), anyBoolean()))
+				.andThrow(new com.subgraph.orchid.ConnectionAbandonedException("network changed"));
+		replay(circuit, router, request, cache);
+		new CircuitBuildTask(request, cache).run();
+		verify(request);
+	}
 }

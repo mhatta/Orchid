@@ -436,4 +436,23 @@ public class EntryGuardsTest {
 		}
 		return null;
 	}
+
+	/*
+	 * A connection that Orchid itself gave up leaves the guard free to be
+	 * tried again: pending, it was passed over for the next one (3.6.0).
+	 */
+	@Test
+	public void aNonPrimaryGuardGivenUpIsTriedAgain() throws InterruptedException {
+		final EntryGuards guards = newGuards();
+		guards.chooseRandomGuard(FakeNetwork.none());
+		for(SampledGuard g: guards.getPrimaryGuards()) {
+			guards.guardConnectionFailed(routerOf(g));
+		}
+		final Router a = guards.chooseRandomGuard(FakeNetwork.none());
+		guards.guardGivenUp(a);
+		assertSame(a, guards.chooseRandomGuard(FakeNetwork.none()));
+		guards.guardConnectionFailed(a);
+		guards.guardGivenUp(a);
+		assertNotSame("one that failed is not", a, guards.chooseRandomGuard(FakeNetwork.none()));
+	}
 }
