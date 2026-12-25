@@ -2,6 +2,7 @@ package com.subgraph.orchid.circuits;
 
 import com.subgraph.orchid.CircuitNode;
 import com.subgraph.orchid.Connection;
+import com.subgraph.orchid.ConnectionAbandonedException;
 import com.subgraph.orchid.ConnectionCache;
 import com.subgraph.orchid.ConnectionFailedException;
 import com.subgraph.orchid.ConnectionHandshakeException;
@@ -48,6 +49,9 @@ public class CircuitBuildTask implements Runnable {
         } catch (ConnectionTimeoutException e) {
             creationRequest.firstHopConnectionFailed(firstRouter);
             connectionFailed("Timeout connecting to "+ firstRouter);
+        } catch (ConnectionAbandonedException e) {
+            // Not the guard's failure (3.6.0): it is tried again at once
+            connectionFailed("Gave up connecting to "+ firstRouter +" : "+ e.getMessage());
         } catch (ConnectionFailedException e) {
             creationRequest.firstHopConnectionFailed(firstRouter);
             connectionFailed("Connection failed to "+ firstRouter + " : " + e.getMessage());
@@ -169,6 +173,14 @@ public class CircuitBuildTask implements Runnable {
      */
     private boolean isFailingOfGuard(TorException e, long sentAt) {
         if(Thread.currentThread().isInterrupted()) {
+            return false;
+        }
+        if(connection.isClosedByOrchid()) {
+            /*
+             * The network changed, or the connection was idle (3.6.0).  Up to
+             * 3.5.0 the guard was blamed for it, so that a phone changing
+             * networks while it built circuits left its guard for another.
+             */
             return false;
         }
         if(circuit.isClosedOnOurSide()) {

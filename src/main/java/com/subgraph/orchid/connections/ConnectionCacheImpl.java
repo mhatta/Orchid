@@ -23,6 +23,7 @@ import com.subgraph.orchid.BridgeConnectionFailure;
 import com.subgraph.orchid.BridgeRouter;
 import com.subgraph.orchid.Threading;
 import com.subgraph.orchid.Connection;
+import com.subgraph.orchid.ConnectionAbandonedException;
 import com.subgraph.orchid.ConnectionCache;
 import com.subgraph.orchid.ConnectionFailedException;
 import com.subgraph.orchid.ConnectionHandshakeException;
@@ -54,11 +55,15 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
             pendingConnections.add(conn);
             try {
                 if(isClosed) {
-                    conn.closeSocket();
+                    conn.closeOnOurOwn();
                 }
                 try {
                     conn.connect();
                 } catch (Exception e) {
+                    if(conn.isClosedByOrchid()) {
+                        // Neither the relay's nor the bridge's failure (3.6.0)
+                        throw new ConnectionAbandonedException("Orchid closed the connection while it was being made");
+                    }
                     final BridgeConnectionFailure failure = conn.getBridgeFailure();
                     if(failure != null) {
                         bridgeFailures.failed(failure);
@@ -203,7 +208,7 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
             activeConnections.remove(entry.getKey(), f);
             if(f.isDone()) {
                 try {
-                    f.get().closeSocket();
+                    f.get().closeOnOurOwn();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     logger.warn("Unexpected interruption while closing connection");
@@ -216,11 +221,11 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
         }
         for(ConnectionImpl conn: retiredConnections) {
             retiredConnections.remove(conn);
-            conn.closeSocket();
+            conn.closeOnOurOwn();
         }
         // Closing the socket makes a connection in progress fail at once.
         for(ConnectionImpl conn: pendingConnections) {
-            conn.closeSocket();
+            conn.closeOnOurOwn();
         }
     }
 

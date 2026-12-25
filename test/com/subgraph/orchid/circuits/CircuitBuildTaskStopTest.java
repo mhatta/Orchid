@@ -85,6 +85,11 @@ public class CircuitBuildTaskStopTest {
 	 * it: not if the connection was dead, nor if we closed the circuit.
 	 */
 	private void firstHopFails(String destroyReason, boolean onOurSide, boolean silent, long minWait, boolean blamed) throws Exception {
+		firstHopFails(destroyReason, onOurSide, silent, minWait, false, false, blamed);
+	}
+
+	private void firstHopFails(String destroyReason, boolean onOurSide, boolean silent, long minWait,
+			boolean connectionClosed, boolean closedByOrchid, boolean blamed) throws Exception {
 		final CircuitImpl circuit = createNiceMock(CircuitImpl.class);
 		expect(circuit.getDestroyReason()).andStubReturn(destroyReason);
 		expect(circuit.isClosedOnOurSide()).andStubReturn(onOurSide);
@@ -100,6 +105,8 @@ public class CircuitBuildTaskStopTest {
 			expectLastCall().andThrow(new AssertionError("the guard is blamed")).anyTimes();
 		}
 		final com.subgraph.orchid.Connection connection = createNiceMock(com.subgraph.orchid.Connection.class);
+		expect(connection.isClosed()).andStubReturn(connectionClosed);
+		expect(connection.isClosedByOrchid()).andStubReturn(closedByOrchid);
 		final ConnectionCache cache = createNiceMock(ConnectionCache.class);
 		expect(cache.getConnectionTo(anyObject(Router.class), anyBoolean())).andStubReturn(connection);
 		expect(cache.replaceIfSilent(org.easymock.EasyMock.eq(connection), org.easymock.EasyMock.anyLong())).andStubReturn(silent);
@@ -132,5 +139,45 @@ public class CircuitBuildTaskStopTest {
 	@Test
 	public void testACircuitWithNoTimeLeftIsNotTheGuardsFault() throws Exception {
 		firstHopFails(null, false, false, CircuitBuildTask.MIN_WAIT_MILLIS, false);
+	}
+
+	/* The network changed, or the connection was idle (3.6.0) */
+	@Test
+	public void testAConnectionThatWeCloseIsNotTheGuardsFault() throws Exception {
+		firstHopFails("closed", true, false, 0, true, true, false);
+		firstHopFails(null, false, false, 0, true, true, false);
+	}
+
+	@Test
+	public void testAConnectionThatTheGuardClosesIs() throws Exception {
+		firstHopFails("closed", true, false, 0, true, false, true);
+	}
+
+	private void connectionFails(Exception e, boolean blamed) throws Exception {
+		final CircuitImpl circuit = createNiceMock(CircuitImpl.class);
+		final Router router = createNiceMock(Router.class);
+		final CircuitCreationRequest request = createNiceMock(CircuitCreationRequest.class);
+		expect(request.getCircuit()).andStubReturn(circuit);
+		expect(request.getPathElement(0)).andStubReturn(router);
+		expect(request.getPath()).andStubReturn(new ArrayList<Router>());
+		request.firstHopConnectionFailed(router);
+		if(blamed) {
+			expectLastCall().once();
+		} else {
+			expectLastCall().andThrow(new AssertionError("the guard is blamed")).anyTimes();
+		}
+		request.connectionFailed(anyString());
+		expectLastCall().once();
+		final ConnectionCache cache = createNiceMock(ConnectionCache.class);
+		expect(cache.getConnectionTo(anyObject(Router.class), anyBoolean())).andThrow(e);
+		replay(circuit, router, request, cache);
+		new CircuitBuildTask(request, cache).run();
+		verify(request);
+	}
+
+	@Test
+	public void testAConnectionThatWeGiveUpIsNotTheGuardsFault() throws Exception {
+		connectionFails(new com.subgraph.orchid.ConnectionAbandonedException("closed"), false);
+		connectionFails(new com.subgraph.orchid.ConnectionFailedException("refused"), true);
 	}
 }

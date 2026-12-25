@@ -569,6 +569,22 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         }
     }
 
+    /* See Connection#isClosedByOrchid() */
+    private volatile boolean closedByOrchid;
+
+    @Override
+    public boolean isClosedByOrchid() {
+        return closedByOrchid;
+    }
+
+    /* Close it though the relay did nothing wrong, and remember that, unless it was closed already */
+    void closeOnOurOwn() {
+        if(!isClosed) {
+            closedByOrchid = true;
+        }
+        closeSocket();
+    }
+
     void closeSocket() {
         try {
             logger.debug("Closing connection to "+ this);
@@ -785,7 +801,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
             final boolean needClose =  (!isClosed && circuitMap.isEmpty() && getIdleMilliseconds() > CONNECTION_IDLE_TIMEOUT);
             if(needClose) {
                 logger.debug("Closing connection to "+ this +" on idle timeout");
-                closeSocket();
+                closeOnOurOwn();
             }
         } finally {
             circuitsLock.unlock();
@@ -798,7 +814,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
         try {
             if(!isClosed && circuitMap.isEmpty()) {
                 logger.debug("Closing connection to "+ this +", which was replaced");
-                closeSocket();
+                closeOnOurOwn();
             }
         } finally {
             circuitsLock.unlock();

@@ -50,7 +50,7 @@ public class BadConnectionTest {
 		final ConnectionImpl c = createNiceMock(ConnectionImpl.class);
 		expect(c.isClosed()).andStubReturn(false);
 		expect(c.getRouter()).andStubReturn(router);
-		c.closeSocket();
+		c.closeOnOurOwn();
 		org.easymock.EasyMock.expectLastCall().times(closes);
 		replay(c);
 		return c;

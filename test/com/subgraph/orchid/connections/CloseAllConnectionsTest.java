@@ -26,9 +26,7 @@ import javax.net.ssl.SSLSocket;
 import org.junit.After;
 import org.junit.Test;
 
-import com.subgraph.orchid.ConnectionFailedException;
-import com.subgraph.orchid.ConnectionHandshakeException;
-import com.subgraph.orchid.ConnectionTimeoutException;
+import com.subgraph.orchid.ConnectionAbandonedException;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.config.TorConfigImpl;
 import com.subgraph.orchid.data.IPv4Address;
@@ -135,9 +133,9 @@ public class CloseAllConnectionsTest {
 		Thread.sleep(300);
 	}
 
+	/* Orchid's own doing, for which the relay is not to be blamed (3.6.0) */
 	private static void assertConnectionFailure(Throwable t) {
-		assertTrue(String.valueOf(t), t instanceof ConnectionHandshakeException
-				|| t instanceof ConnectionFailedException || t instanceof ConnectionTimeoutException);
+		assertTrue(String.valueOf(t), t instanceof ConnectionAbandonedException);
 	}
 
 	@Test(timeout = 30000)

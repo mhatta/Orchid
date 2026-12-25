@@ -18,6 +18,18 @@ public interface Connection {
 	 * @return <code>true</code> if this connection is closed or <code>false</code> otherwise.
 	 */
 	boolean isClosed();
+
+	/**
+	 * Whether Orchid closed this connection of its own accord: the network
+	 * changed, the client stopped, or the connection was idle.  The relay
+	 * did nothing wrong then.  The default implementation returns false.
+	 *
+	 * @since 3.6.0
+	 */
+	default boolean isClosedByOrchid() {
+		return false;
+	}
+
 	/**
 	 * Send a protocol {@link Cell} on this connection.
 	 * 
