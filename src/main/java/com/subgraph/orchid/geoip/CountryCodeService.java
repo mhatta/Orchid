@@ -17,6 +17,7 @@ import java.util.zip.GZIPInputStream;
 
 import com.subgraph.orchid.data.IPv4Address;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.misc.Resources;
 
 /**
  * Country codes of IPv4 addresses, for the {cc} entries of node filters
@@ -207,7 +208,7 @@ public class CountryCodeService {
             }
         }
         for(String resource: new String[] { RESOURCE, RESOURCE + ".gz" }) {
-            final InputStream input = CountryCodeService.class.getResourceAsStream(resource);
+            final InputStream input = Resources.open(CountryCodeService.class, resource);
             if(input != null) {
                 final CountryCodeService s = tryLoad(input, resource.endsWith(".gz"), "classpath:"+ resource);
                 if(s != null) {

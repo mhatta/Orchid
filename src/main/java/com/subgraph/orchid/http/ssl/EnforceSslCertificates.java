@@ -23,6 +23,7 @@ import javax.net.ssl.X509ExtendedTrustManager;
 
 import com.subgraph.orchid.ApplicationProperties;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.misc.Resources;
 
 /**
  * The TLS context of {@link com.subgraph.orchid.http.TorRequest} when
@@ -89,7 +90,7 @@ public class EnforceSslCertificates {
         final CertificateFactory cf = CertificateFactory.getInstance("X.509");
         for(ExportedCertificate exportedCertificate : additional){
             final String resource = exportedCertificate.getPath() + exportedCertificate.getName() + "." + exportedCertificate.getExtension();
-            final InputStream resourceInput = EnforceSslCertificates.class.getResourceAsStream(resource);
+            final InputStream resourceInput = Resources.open(EnforceSslCertificates.class, resource);
             if(resourceInput == null) {
                 throw new IOException("Certificate resource not found: "+ resource);
             }

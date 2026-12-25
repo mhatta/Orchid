@@ -6,6 +6,7 @@ import java.util.Properties;
 
 import com.subgraph.orchid.http.ssl.ExportedCertificate;
 import com.subgraph.orchid.logging.SysLog;
+import com.subgraph.orchid.misc.Resources;
 
 public class ApplicationProperties {
     private static final String NAME = "Orchid";
@@ -64,7 +65,7 @@ public class ApplicationProperties {
     }
 
     private static String loadVersion(){
-        final InputStream input = ApplicationProperties.class.getResourceAsStream(VERSION_RESOURCE);
+        final InputStream input = Resources.open(ApplicationProperties.class, VERSION_RESOURCE);
         if(input == null){
             return UNKNOWN_VERSION;
         }

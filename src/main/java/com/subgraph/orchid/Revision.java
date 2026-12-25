@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 
+import com.subgraph.orchid.misc.Resources;
+
 public class Revision {
 	private final static String REVISION_FILE_PATH = "/build-revision";
 	
@@ -21,7 +23,7 @@ public class Revision {
 	}
 	
 	private static InputStream tryResourceOpen() {
-		return Revision.class.getResourceAsStream(REVISION_FILE_PATH);
+		return Resources.open(Revision.class, REVISION_FILE_PATH);
 	}
 
 	private static String readFirstLine(InputStream input) throws IOException {
