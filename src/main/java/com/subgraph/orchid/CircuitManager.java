@@ -190,6 +190,21 @@ public interface CircuitManager {
 	}
 
 	/**
+	 * As {@link #getOnionServiceInfo(String, long)}, always fetching the
+	 * descriptor if <code>refresh</code> is true: see
+	 * {@link TorClient#getOnionServiceInfo(String, boolean, long)}.  The
+	 * default implementation refuses that.
+	 *
+	 * @since 3.6.0
+	 */
+	default OnionServiceInfo getOnionServiceInfo(String onion, boolean refresh, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+		if(refresh) {
+			throw new OpenFailedException("Fetching a descriptor again is not supported by "+ getClass().getName());
+		}
+		return getOnionServiceInfo(onion, timeoutMillis);
+	}
+
+	/**
 	 * Open a stream with these options: see {@link TorClient#openExitStreamTo(String, int, StreamOptions)}.
 	 * The default implementation knows only the isolation key and the
 	 * timeout, and refuses an exit constraint.

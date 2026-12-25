@@ -560,13 +560,19 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 	@Override
 	public com.subgraph.orchid.OnionServiceInfo getOnionServiceInfo(String onion, long timeoutMillis)
 			throws InterruptedException, TimeoutException, OpenFailedException {
+		return getOnionServiceInfo(onion, false, timeoutMillis);
+	}
+
+	@Override
+	public com.subgraph.orchid.OnionServiceInfo getOnionServiceInfo(String onion, boolean refresh, long timeoutMillis)
+			throws InterruptedException, TimeoutException, OpenFailedException {
 		final String name = normalizeHostname(onion);
 		if(!name.endsWith(".onion")) {
 			throw new com.subgraph.orchid.OnionServiceConnectException("Not an onion address", com.subgraph.orchid.OnionServiceConnectException.Stage.ADDRESS);
 		}
 		dormantController.noteClientActivity();
 		checkClientProtocols();
-		return hiddenServiceManager.getServiceInfo(name, timeoutMillis);
+		return hiddenServiceManager.getServiceInfo(name, refresh, timeoutMillis);
 	}
 
 	@Override

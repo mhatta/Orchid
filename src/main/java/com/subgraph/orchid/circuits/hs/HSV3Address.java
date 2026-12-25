@@ -39,7 +39,20 @@ public final class HSV3Address {
 	}
 
 	/**
-	 * Parse and validate an onion address.  The ".onion" suffix is optional and
+	 * The address in an onion host name: of "www.example.onion" the part
+	 * "example.onion", as in Tor.  Subdomains mean nothing to Tor; the
+	 * service's web server sees them in the Host header or the SNI.
+	 *
+	 * @since 3.6.0
+	 */
+	public static String withoutSubdomains(String hostname) {
+		final String s = stripSuffix(hostname);
+		final int dot = s.lastIndexOf('.');
+		return (dot < 0) ? hostname : hostname.trim().substring(dot + 1);
+	}
+
+	/**
+	 * Parse and validate an onion address, without subdomains.  The ".onion" suffix is optional and
 	 * the address is case insensitive.
 	 *
 	 * @throws TorException if the address is not a valid v3 onion address.

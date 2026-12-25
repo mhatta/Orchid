@@ -13,7 +13,8 @@ package com.subgraph.orchid;
  *
  * <p>Through {@link TorClient#getSocketFactory()} it is the cause of the
  * {@link java.net.ConnectException}.  A timeout is still a
- * {@link java.util.concurrent.TimeoutException}.
+ * {@link java.util.concurrent.TimeoutException}, since 3.6.0 an
+ * {@link OnionServiceTimeoutException}, which says at which step.
  *
  * @since 3.5.0
  */
@@ -50,10 +51,12 @@ public class OnionServiceConnectException extends OpenFailedException {
 		/**
 		 * The circuit to the service was made, and the service ended the
 		 * stream: see {@link OnionServiceConnectException#getEndReason()}.
-		 * Tor's services answer DONE (6) for a port they do not have, and
-		 * MISC (1) when the server behind a port they have cannot be
-		 * reached: a service, as any end of a circuit it made, tells no
-		 * more (tor 0.4.9.11, checked in chutney).
+		 * Tor's services answer DONE (6) for a port they do not have.  When
+		 * the server behind a port they have cannot be reached, MISC (1) is
+		 * usual (tor 0.4.9.11, checked in chutney), but INTERNAL (10) has
+		 * been seen on the Tor network too: tor derives the reason from the
+		 * error of the connection.  So take any reason but DONE as a server
+		 * that did not answer, and not its value as the cause.
 		 */
 		STREAM(-1);
 

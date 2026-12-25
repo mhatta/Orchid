@@ -229,10 +229,15 @@ where it failed: a bad address, no descriptor (`DESCRIPTOR_NOT_FOUND`, or
 other clients (`CLIENT_AUTHORIZATION_REQUIRED`, `CLIENT_AUTHORIZATION_FAILED`),
 the introduction, the rendezvous, or the stream, which the service ended
 with `getEndReason()`: tor's services answer DONE (6) for a port they do not
-have and MISC (1) when the server behind a port is down.
+have, and MISC (1) as a rule, but also INTERNAL (10), when the server behind
+a port is down.  When the time runs out instead, the `TimeoutException` is an
+`OnionServiceTimeoutException` (since 3.6.0), whose `getStep()` says what
+Orchid was waiting for.  A subdomain (`www.example.onion`) reaches the same
+service as its address (since 3.6.0; refused before).
 `getSocksExtendedError()` gives the code Tor's ExtendedErrors would send.
 
-`TorClient#getOnionServiceInfo(onion, timeoutMillis)` reads a service's
+`TorClient#getOnionServiceInfo(onion, timeoutMillis)` (or, to fetch it anew,
+`getOnionServiceInfo(onion, true, timeoutMillis)`, since 3.6.0) reads a service's
 descriptor without opening a circuit to it: single onion service, client
 authorization, introduction points, congestion control, proof of work.
 

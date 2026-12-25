@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import com.subgraph.orchid.HiddenServiceCircuit;
+import com.subgraph.orchid.OnionServiceTimeoutException;
 import com.subgraph.orchid.TorConfig;
 
 /**
@@ -245,6 +246,21 @@ public class HiddenService {
 
 	synchronized void setCircuit(String isolationKey, HiddenServiceCircuit circuit) {
 		circuits.put(isolationKey, circuit);
+	}
+
+	/*
+	 * What the attempt under way for this service is doing, for the report
+	 * of a timeout.  One for the service: its attempts take turns (see
+	 * getConnectLock()), so one that waits for its turn is held up by this.
+	 */
+	private volatile OnionServiceTimeoutException.Step step = OnionServiceTimeoutException.Step.DESCRIPTOR;
+
+	void setStep(OnionServiceTimeoutException.Step step) {
+		this.step = step;
+	}
+
+	OnionServiceTimeoutException.Step getStep() {
+		return step;
 	}
 
 	/**

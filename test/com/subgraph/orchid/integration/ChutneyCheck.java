@@ -279,6 +279,10 @@ public final class ChutneyCheck {
 		check("descriptor: introduction points, congestion control, proof of work",
 				info.getIntroductionPointCount() > 0 && info.supportsCongestionControl() && info.hasProofOfWork()
 				&& !info.isSingleOnionService() && !info.isClientAuthUsed());
+		// Hokorobi's needs of 3.6.0
+		check("descriptor: fetched again", client.getOnionServiceInfo(onion, true, STREAM_TIMEOUT_MS).getIntroductionPointCount() > 0);
+		check("onion service by a subdomain", echoThrough(client.getSocketFactory().createSocket("www."+ onion, ONION_SERVICE_PORT)));
+		check("a fresh circuit closes after its stream", freshCircuitCloses(client, onion, ONION_SERVICE_PORT));
 		check("a port the service lacks: STREAM, DONE",
 				onionFailure(client, onion, 5860, com.subgraph.orchid.OnionServiceConnectException.Stage.STREAM, com.subgraph.orchid.RelayCell.REASON_DONE));
 		// Tor's services send MISC rather than CONNECTREFUSED (connection_edge_end)
@@ -295,6 +299,30 @@ public final class ChutneyCheck {
 				onionFailure(client, absent, 80, com.subgraph.orchid.OnionServiceConnectException.Stage.DESCRIPTOR_NOT_FOUND, -1));
 		check("a bad address: ADDRESS",
 				onionFailure(client, "abcdef.onion", 80, com.subgraph.orchid.OnionServiceConnectException.Stage.ADDRESS, -1));
+	}
+
+	private static boolean freshCircuitCloses(TorClient client, String onion, int port) throws Exception {
+		final Socket s = client.getSocketFactory(com.subgraph.orchid.StreamOptions.builder().freshCircuit().build()).createSocket(onion, port);
+		final int before = openOnionCircuits(client);
+		if(!echoThrough(s)) {
+			return false;
+		}
+		for(int i = 0; i < 30; i++) {
+			if(openOnionCircuits(client) < before) {
+				log("  closed after about "+ i +" s");
+				return before > 0;
+			}
+			Thread.sleep(1000);
+		}
+		return false;
+	}
+
+	private static int openOnionCircuits(TorClient client) {
+		int n = 0;
+		for(CircuitInfo c: client.getCircuits()) {
+			n += (c.getPurpose() == CircuitInfo.Purpose.ONION_SERVICE && c.getState() == CircuitInfo.State.OPEN) ? 1 : 0;
+		}
+		return n;
 	}
 
 	private static boolean onionFailure(TorClient client, String onion, int port, com.subgraph.orchid.OnionServiceConnectException.Stage stage, int reason) throws Exception {

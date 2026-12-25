@@ -376,4 +376,56 @@ public class HiddenServiceCircuitReuseTest {
 			assertEquals(stages[i].toString(), codes[i], new com.subgraph.orchid.OnionServiceConnectException("x", stages[i]).getSocksExtendedError());
 		}
 	}
+
+	/* www.example.onion is the service of example.onion (3.6.0) */
+	@Test
+	public void testSubdomainsReachTheSameService() throws Exception {
+		final HiddenServiceManager m = manager(directoryWithoutConsensus());
+		final HiddenService hs = m.getHiddenServiceForOnion(ONION_A);
+		assertSame(hs, m.getHiddenServiceForOnion("www."+ ONION_A));
+		assertSame(hs, m.getHiddenServiceForOnion("a.b-c.www."+ ONION_A));
+		for(String bad: new String[] { "www.example.onion", ONION_A.replace(".onion", ".www.onion"), "www..onion" }) {
+			try {
+				m.getHiddenServiceForOnion(bad);
+				fail(bad);
+			} catch(com.subgraph.orchid.OnionServiceConnectException e) {
+				assertEquals(com.subgraph.orchid.OnionServiceConnectException.Stage.ADDRESS, e.getStage());
+			}
+		}
+	}
+
+	/* A timeout says what was waited for (3.6.0) */
+	@Test(timeout = 20000)
+	public void testATimeoutSaysAtWhichStep() throws Exception {
+		final HiddenServiceManager m = manager(directoryWithoutConsensus());
+		final HiddenService hs = m.getHiddenServiceForOnion(ONION_A);
+		final HiddenServiceCircuit silent = createNiceMock(HiddenServiceCircuit.class);
+		expect(silent.isConnected()).andStubReturn(true);
+		expect(silent.openStream(org.easymock.EasyMock.eq(80), org.easymock.EasyMock.anyLong())).andThrow(new java.util.concurrent.TimeoutException());
+		replay(silent);
+		hs.setCircuit(silent);
+		assertTimeout(m, com.subgraph.orchid.OnionServiceTimeoutException.Step.STREAM);
+
+		// Another stream's attempt holds the service up
+		hs.setStep(com.subgraph.orchid.OnionServiceTimeoutException.Step.RENDEZVOUS);
+		synchronized(hs.getConnectLock()) {
+			assertTimeout(m, com.subgraph.orchid.OnionServiceTimeoutException.Step.RENDEZVOUS);
+			try {
+				m.getServiceInfo(ONION_A, true, 200);
+				fail("no timeout");
+			} catch(com.subgraph.orchid.OnionServiceTimeoutException e) {
+				assertEquals(com.subgraph.orchid.OnionServiceTimeoutException.Step.DESCRIPTOR, e.getStep());
+			}
+		}
+	}
+
+	private static void assertTimeout(HiddenServiceManager m, com.subgraph.orchid.OnionServiceTimeoutException.Step step) throws Exception {
+		try {
+			m.getStreamTo(ONION_A, 80, null, 200);
+			fail("no timeout");
+		} catch(com.subgraph.orchid.OnionServiceTimeoutException e) {
+			assertEquals(step, e.getStep());
+			assertTrue(e.getMessage(), !e.getMessage().contains(ONION_A));
+		}
+	}
 }

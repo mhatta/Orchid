@@ -20,6 +20,8 @@ import com.subgraph.orchid.HiddenServiceCircuit;
 import com.subgraph.orchid.IsolationLimitException;
 import com.subgraph.orchid.OnionServiceConnectException;
 import com.subgraph.orchid.OnionServiceInfo;
+import com.subgraph.orchid.OnionServiceTimeoutException;
+import com.subgraph.orchid.OnionServiceTimeoutException.Step;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.Stream;
@@ -106,7 +108,7 @@ public class HiddenServiceManager {
         for(int attempt = 0; ; attempt++) {
             final HiddenServiceCircuit circuit = getCircuitTo(hs, isolationKey, deadline);
             try {
-                return circuit.openStream(port, Math.min(HS_STREAM_TIMEOUT, remainingMillis(deadline)));
+                return circuit.openStream(port, Math.min(HS_STREAM_TIMEOUT, remainingMillis(deadline, Step.STREAM)));
             } catch (StreamConnectFailedException e) {
                 // Only when no answer came: a RELAY_END is the service's answer, retried or not
                 if(e.isCircuitClosed() && attempt == 0) {
@@ -122,7 +124,7 @@ public class HiddenServiceManager {
                 if(!circuit.isConnected() && attempt == 0) {
                     continue;
                 }
-                throw e;
+                throw new OnionServiceTimeoutException(Step.STREAM);
             }
         }
     }
@@ -136,11 +138,22 @@ public class HiddenServiceManager {
      * @since 3.5.0
      */
     public OnionServiceInfo getServiceInfo(String onion, long timeoutMillis) throws OpenFailedException, InterruptedException, TimeoutException {
+        return getServiceInfo(onion, false, timeoutMillis);
+    }
+
+    /**
+     * As {@link #getServiceInfo(String, long)}; with <code>refresh</code>
+     * the descriptor is always fetched, and replaces the one held.  If that
+     * fails, the one held stays.
+     *
+     * @since 3.6.0
+     */
+    public OnionServiceInfo getServiceInfo(String onion, final boolean refresh, long timeoutMillis) throws OpenFailedException, InterruptedException, TimeoutException {
         final HiddenService hs = getHiddenServiceForOnion(onion);
         final FutureTask<HSV3Descriptor> task = new FutureTask<HSV3Descriptor>(new Callable<HSV3Descriptor>() {
             public HSV3Descriptor call() throws OpenFailedException {
                 synchronized(hs.getConnectLock()) {
-                    return getDescriptorFor(hs);
+                    return getDescriptorFor(hs, refresh);
                 }
             }
         });
@@ -160,7 +173,7 @@ public class HiddenServiceManager {
                     +": "+ e.getCause().getClass().getSimpleName(), OnionServiceConnectException.Stage.DESCRIPTOR_UNREACHABLE);
         } catch (TimeoutException e) {
             task.cancel(true);
-            throw new TimeoutException("The descriptor of the onion service did not come in time");
+            throw new OnionServiceTimeoutException(Step.DESCRIPTOR);
         }
         final HSV3PowParams pow = d.getPowParams();
         return new OnionServiceInfo(d.isSingleOnionService(), d.isClientAuthUsed(), d.isIntroAuthRequired(),
@@ -173,10 +186,10 @@ public class HiddenServiceManager {
         circuit.markForClose();
     }
 
-    private static long remainingMillis(long deadline) throws TimeoutException {
+    private static long remainingMillis(long deadline, Step step) throws TimeoutException {
         final long left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
         if(left <= 0) {
-            throw new TimeoutException("The onion service did not answer in time");
+            throw new OnionServiceTimeoutException(step);
         }
         return left;
     }
@@ -226,7 +239,7 @@ public class HiddenServiceManager {
             }
         }
         try {
-            return attempt.get(remainingMillis(deadline), TimeUnit.MILLISECONDS);
+            return attempt.get(remainingMillis(deadline, hs.getStep()), TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
             final Throwable cause = e.getCause();
             if(cause instanceof OpenFailedException) {
@@ -234,8 +247,10 @@ public class HiddenServiceManager {
             }
             throw new OnionServiceConnectException("Failed to open circuit to "+ hs.getOnionAddressForLogging() +": "+ cause.getClass().getSimpleName(),
                     OnionServiceConnectException.Stage.RENDEZVOUS_FAILED);
+        } catch (OnionServiceTimeoutException e) {
+            throw e;
         } catch (TimeoutException e) {
-            throw new TimeoutException("The onion service did not answer in time");
+            throw new OnionServiceTimeoutException(hs.getStep());
         }
     }
 
@@ -302,6 +317,11 @@ public class HiddenServiceManager {
     }
 
     HSV3Descriptor getDescriptorFor(HiddenService hs) throws OpenFailedException {
+        return getDescriptorFor(hs, false);
+    }
+
+    private HSV3Descriptor getDescriptorFor(HiddenService hs, boolean refresh) throws OpenFailedException {
+        hs.setStep(Step.DESCRIPTOR);
         final ConsensusDocument consensus = directory.getCurrentConsensusDocument();
         if(consensus == null) {
             throw new OnionServiceConnectException("No consensus document available; cannot locate hidden service directories",
@@ -311,7 +331,7 @@ public class HiddenServiceManager {
         final HSV3TimePeriod tp = HSV3TimePeriod.fromConsensus(consensus, config.getTestingTorNetwork());
         hs.updateTimePeriod(tp);
 
-        if(hs.hasCurrentDescriptor()) {
+        if(!refresh && hs.hasCurrentDescriptor()) {
             return hs.getDescriptor();
         }
         final OnionServiceConnectException.Stage[] failure = { OnionServiceConnectException.Stage.DESCRIPTOR_UNREACHABLE };
@@ -398,7 +418,8 @@ public class HiddenServiceManager {
         }
     }
 
-    private HSV3Address parseAddress(String onion) throws OpenFailedException {
+    private HSV3Address parseAddress(String hostname) throws OpenFailedException {
+        final String onion = HSV3Address.withoutSubdomains(hostname);
         final String target = config.getSafeLogging() ? "[scrubbed]" : onion;
         try {
             return HSV3Address.parse(onion);

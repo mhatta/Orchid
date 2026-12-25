@@ -1,6 +1,7 @@
 package com.subgraph.orchid.circuits.hs;
 
 import com.subgraph.orchid.OnionServiceConnectException;
+import com.subgraph.orchid.OnionServiceTimeoutException.Step;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeoutException;
@@ -68,6 +69,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
             return null;
         }
 
+        hiddenService.setStep(Step.RENDEZVOUS_POINT);
         final InternalCircuit rendezvous = circuitManager.getCleanInternalCircuit(HiddenServiceManager.INTERNAL_CIRCUIT_WAIT_MS);
         logger.debug("Establishing rendezvous for "+ logServiceName());
         final HSV3RendezvousProcessor rp = new HSV3RendezvousProcessor(rendezvous);
@@ -82,6 +84,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
             return null;
         }
 
+        hiddenService.setStep(Step.INTRODUCTION);
         logger.debug("Opening introduction circuit for "+ logServiceName());
         final HSV3IntroductionProcessor introductionProcessor = openIntroduction();
         if(introductionProcessor == null) {
@@ -94,6 +97,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
         final HSNtorKeyAgreement kex = new HSNtorKeyAgreement(ip.getAuthKey(), ip.getEncKey(), hiddenService.getSubcredential());
 
         // Both circuits are ready: solve the service's puzzle, if it has one (3.5.0)
+        hiddenService.setStep(Step.PROOF_OF_WORK);
         final byte[] pow;
         try {
             pow = HSV3ProofOfWork.solveFor(serviceDescriptor, hiddenService.getIntroductionFailures(), hiddenService.getConfig(), logServiceName(), powDeadline);
@@ -104,6 +108,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
             return null;
         }
 
+        hiddenService.setStep(Step.INTRODUCTION);
         logger.debug("Sending INTRODUCE1 for "+ logServiceName());
         final boolean icResult = introductionProcessor.sendIntroduce(kex, rp.getCookie(), rendezvousRouter, congestionControl != null, pow);
         introductionProcessor.markCircuitForClose(icResult);
@@ -113,6 +118,7 @@ public class RendezvousCircuitBuilder implements Callable<HiddenServiceCircuit>{
             rendezvous.markForClose();
             return null;
         }
+        hiddenService.setStep(Step.RENDEZVOUS);
         logger.debug("Processing RENDEZVOUS2 for "+ logServiceName());
         final HiddenServiceCircuit hsc = rp.processRendezvous2(kex, congestionControl, serviceDescriptor.getFlowControlSendmeIncrement());
         if(hsc == null) {

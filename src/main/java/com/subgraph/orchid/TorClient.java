@@ -572,6 +572,26 @@ public class TorClient implements AutoCloseable {
     }
 
     /**
+     * As {@link #getOnionServiceInfo(String, long)}, but if
+     * <code>refresh</code> is true the descriptor is fetched even if one is
+     * held, which can be up to a few hours old: for a program that runs for
+     * long and wants to see what has changed.  The new descriptor replaces
+     * the one held; if none comes, that one stays for later streams.
+     *
+     * <p>Each call then asks the service's directories over new circuits:
+     * once every few minutes is plenty, since services publish a new
+     * descriptor about once an hour, or when their introduction points
+     * change.
+     *
+     * @throws OnionServiceTimeoutException after <code>timeoutMillis</code>
+     * @since 3.6.0
+     */
+    public OnionServiceInfo getOnionServiceInfo(String onion, boolean refresh, long timeoutMillis) throws InterruptedException, TimeoutException, OpenFailedException {
+        ensureStarted();
+        return circuitManager.getOnionServiceInfo(onion, refresh, timeoutMillis);
+    }
+
+    /**
      * Look up a name through an exit, as {@link #resolve(String, String, long)},
      * with these options.  The result names the exit that answered
      * ({@link ResolveResult#getExit()}).

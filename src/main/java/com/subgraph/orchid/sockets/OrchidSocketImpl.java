@@ -163,7 +163,10 @@ public class OrchidSocketImpl extends SocketImpl {
 			Thread.currentThread().interrupt();
 			throw new SocketException("connect() interrupted");
 		} catch (TimeoutException e) {
-			throw new SocketTimeoutException("connect timed out");
+			// The cause can say where: OnionServiceTimeoutException (3.6.0)
+			final SocketTimeoutException ste = new SocketTimeoutException("connect timed out");
+			ste.initCause(e);
+			throw ste;
 		} catch (OpenFailedException e) {
 			// The cause lets the caller tell an IsolationLimitException apart.
 			final ConnectException ce = new ConnectException(e.getMessage());
