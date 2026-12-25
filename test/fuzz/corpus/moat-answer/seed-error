@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK
+Content-Length: 90
+
+{"errors":[{"code":404,"detail":"No provided transport is available for this country\n"}]}

@@ -56,6 +56,8 @@ jobs:
             target: com.subgraph.orchid.connections.CertsCellFuzzer
           - corpus: cell
             target: com.subgraph.orchid.fuzz.CellFuzzer
+          - corpus: moat-answer
+            target: com.subgraph.orchid.transport.MoatAnswerFuzzer
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

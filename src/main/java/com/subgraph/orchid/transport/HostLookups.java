@@ -55,8 +55,8 @@ final class HostLookups {
         return e;
     }
 
-    /* The addresses of host, waiting until deadline (System.currentTimeMillis()) at most. */
-    static InetAddress[] resolve(HostResolver resolver, String host, long deadline) throws IOException {
+    /* The addresses of host (who: the start of the messages), waiting until deadline (System.currentTimeMillis()) at most. */
+    static InetAddress[] resolve(String who, HostResolver resolver, String host, long deadline) throws IOException {
         final Lookup lookup = join(resolver, host);
         try {
             final long left = deadline - System.currentTimeMillis();
@@ -65,17 +65,17 @@ final class HostLookups {
             }
             final InetAddress[] addresses = lookup.get(left, TimeUnit.MILLISECONDS);
             if(addresses == null || addresses.length == 0) {
-                throw new TransportException(BridgeConnectionFailure.NAME_LOOKUP, "WebTunnel: the server's name has no address");
+                throw new TransportException(BridgeConnectionFailure.NAME_LOOKUP, who +": the server's name has no address");
             }
             return addresses;
         } catch(TimeoutException e) {
-            throw new SocketTimeoutException("WebTunnel: the server's name could not be looked up in time");
+            throw new SocketTimeoutException(who +": the server's name could not be looked up in time");
         } catch(ExecutionException e) {
-            throw new TransportException(BridgeConnectionFailure.NAME_LOOKUP, "WebTunnel: the server's name could not be looked up ("
+            throw new TransportException(BridgeConnectionFailure.NAME_LOOKUP, who +": the server's name could not be looked up ("
                     + e.getCause().getClass().getSimpleName() +")");
         } catch(InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new InterruptedIOException("WebTunnel: interrupted while looking up the server's name");
+            throw new InterruptedIOException(who +": interrupted while looking up the server's name");
         } finally {
             leave(lookup);
         }

@@ -45,6 +45,11 @@ the tag: `README.md` ("How to use as a library") and
 grep -n 'org.mhatta:orchid:\|<version>' README.md samples/android/app/build.gradle
 ```
 
+Then check that `MoatClient.DEFAULT_TARGET` still is what Tor Browser has
+in `extensions.torlauncher.bridgedb_targets` (`about:config` of the current
+release), and that `tools/live/run.sh moat` passes: the fronts change every
+year or so.
+
 ```sh
 # 0. Push master and wait until both workflows (CI, Android) pass on it.
 git push origin master

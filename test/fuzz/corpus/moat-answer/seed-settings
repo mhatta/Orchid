@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Type: application/vnd.api+json
+Transfer-Encoding: chunked
+
+c6
+{"settings":[{"bridges":{"type":"webtunnel","source":"bridgedb","bridge_strings":["webtunnel [2001:db8::1]:443 0123456789ABCDEF0123456789ABCDEF01234567 url=https://example.com/a"]}}],"country":"cn"}
+0
+

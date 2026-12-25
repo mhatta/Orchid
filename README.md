@@ -44,7 +44,9 @@ and `TorClient#getMissingRequiredProtocols()` says what is missing).
 Where plain bridges are blocked, Orchid reaches bridges through
 **WebTunnel** (since 3.0.0), the pluggable transport that looks like a visit
 to a web site, and **obfs4** (since 3.3.0), which looks like random bytes,
-both in pure Java; see [Bridges](#bridges) below.
+both in pure Java; see [Bridges](#bridges) below.  Since 3.6.0 an
+application can ask the Tor Project for bridges from within
+([Moat](#bridges-from-moat)), as Tor Browser does.
 
 Since 3.5.0 Orchid sends the streams of exit circuits over **conflux** sets
 ([proposal 329](https://spec.torproject.org/proposals/329-traffic-splitting.html)),
@@ -476,6 +478,45 @@ config.addBridge("obfs4 192.0.2.2:443 4A2F8C1E9B7D3A5F6E0C2B4D8A1F3E5C7B9D0A2E "
   all, the consensus and descriptors are asked for again every five
   seconds (since 3.3.0; 3.1.1 and 3.2.0 asked again at once, in a loop).
 
+### Bridges from Moat
+
+Where bridges.torproject.org is blocked too, `MoatClient` (since 3.6.0)
+asks for bridges as Tor Browser's Connection Assist does: Moat, the Tor
+Project's service, says which transports work in a country and gives lines
+for them.  The connection goes to a web site on the same content delivery
+network, the front (domain fronting, by meek), and TLS to
+bridges.torproject.org runs inside.
+
+```java
+MoatClient moat = new MoatClient();
+try {
+    MoatSettings settings = moat.requestSettings(null);   // or a country, "cn"
+    for(String line: settings.getBridgeLines()) {
+        config.addBridge(line);
+    }
+    config.setUseBridges(!settings.getBridgeLines().isEmpty());
+} catch(MoatException e) {
+    // e.getReason(): UNREACHABLE, UNKNOWN_COUNTRY, NO_TRANSPORT ...
+}
+```
+
+* **It does not go through Tor, and Orchid never does it by itself.**  The
+  delivery network and Moat learn the user's address; whoever watches the
+  network sees a visit to the front, with Java's TLS handshake rather than a
+  browser's.  Ask the user first.
+* No settings (`getSettings().isEmpty()`) means that Moat knows of no need
+  for bridges there.  `UNKNOWN_COUNTRY` and `NO_TRANSPORT` are answers too:
+  `requestDefaults()` gives bridges to try then, and `requestBuiltin()` the
+  public ones of Tor Browser.
+* The requests block, for two minutes at most (`setTimeout()`), and
+  `cancel()` ends them from another thread.
+* The fronts change every year or so.  Orchid has those of Tor Browser at
+  the time of its release (`MoatClient.DEFAULT_FRONTS`); an application that
+  can update them gives its own, in the form of Tor Browser's setting
+  `bridgedb_targets`: `MoatFront.parse("https://reflector.example|front.example+other.example")`.
+* Lines that Orchid could not use (another transport than asked for, no
+  fingerprint, a WebTunnel line without a `url=`) are left out.
+
 ### The clock
 
 Tor needs the clock right to within about an hour: further out, the
@@ -672,7 +713,8 @@ or `{??}` for relays of unknown country).  Orchid looks up the country of a rela
 Without it the country of every relay is unknown, so `ExcludeNodes {cc}` would exclude
 nothing.  `TorClient#start()` therefore refuses to start, with a `TorException`, when
 `ExcludeNodes`, `ExcludeExitNodes`, `EntryNodes` or `ExitNodes` name a country and no
-database was found (`{??}` is allowed).  Tor makes the database from the [IPFire Location database](https://location.ipfire.org/)
+database was found (`{??}` is allowed), or have an entry that cannot be read
+(since 3.6.0; before, such an entry was left out silently).  Tor makes the database from the [IPFire Location database](https://location.ipfire.org/)
 (CC BY-SA 4.0).
 
 ## Testing against a Tor test network

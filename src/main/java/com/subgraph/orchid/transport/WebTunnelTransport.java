@@ -11,23 +11,14 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
-import java.security.GeneralSecurityException;
-import java.security.KeyStore;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
 
-import javax.net.ssl.SNIHostName;
-import javax.net.ssl.SNIServerName;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 import com.subgraph.orchid.BridgeConnectionFailure;
-import com.subgraph.orchid.sockets.sslengine.HostnameChecker;
 
 /**
  * The client side of WebTunnel, the pluggable transport that makes a
@@ -155,10 +146,12 @@ public final class WebTunnelTransport implements Transport {
     private Socket connectToServer(Map<String, String> arguments, int timeoutMillis) throws IOException {
         final Target target = Target.parse(arguments);
         final long deadline = System.currentTimeMillis() + Math.max(timeoutMillis, 1);
-        final Socket tcp = connectTcp(target, deadline);
+        final HttpsConnector connector = new HttpsConnector("WebTunnel", trustManager, resolver);
+        final Socket tcp = connector.connectTcp(target.connectHost, target.connectPort, deadline);
         SSLSocket tls = null;
         try {
-            tls = startTls(tcp, target, deadline);
+            tls = connector.startTls(tcp, target.serverName, target.connectPort,
+                    (target.pinnedChainHash == null) ? null : new PinnedChainTrustManager(target.pinnedChainHash), deadline);
             upgrade(tls, target, deadline);
             tls.setSoTimeout(0);
             return tls;
@@ -288,56 +281,9 @@ public final class WebTunnelTransport implements Transport {
         }
     }
 
-    private Socket connectTcp(Target target, long deadline) throws IOException {
-        final InetAddress[] addresses = resolve(resolver, target.connectHost, deadline);
-        IOException last = null;
-        for(InetAddress a: addresses) {
-            final int left = (int) Math.min(Integer.MAX_VALUE, deadline - System.currentTimeMillis());
-            if(left <= 0) {
-                last = new java.net.SocketTimeoutException();
-                break;
-            }
-            final Socket s = new Socket();
-            try {
-                s.connect(new InetSocketAddress(a, target.connectPort), left);
-                return s;
-            } catch(IOException e) {
-                closeQuietly(s);
-                last = e;
-            }
-        }
-        if(last instanceof java.net.SocketTimeoutException) {
-            throw new java.net.SocketTimeoutException("WebTunnel: timed out connecting to the server");
-        }
-        throw new TransportException(BridgeConnectionFailure.CONNECT, "WebTunnel: could not connect to the server"
-                + ((last != null && last.getMessage() != null) ? " ("+ last.getClass().getSimpleName() +")" : ""));
-    }
-
     /* See HostLookups: shared threads, no longer than the deadline. */
     static InetAddress[] resolve(HostResolver resolver, String host, long deadline) throws IOException {
-        return HostLookups.resolve(resolver, host, deadline);
-    }
-
-    private SSLSocket startTls(Socket tcp, Target target, long deadline) throws IOException {
-        final boolean pinned = target.pinnedChainHash != null;
-        final SSLContext context = newContext(pinned ? new PinnedChainTrustManager(target.pinnedChainHash) : null);
-        final SSLSocket tls = (SSLSocket) context.getSocketFactory().createSocket(tcp, target.serverName, target.connectPort, true);
-        tls.setUseClientMode(true);
-        final SSLParameters parameters = tls.getSSLParameters();
-        if(!isIpLiteral(target.serverName)) {
-            parameters.setServerNames(Collections.<SNIServerName>singletonList(new SNIHostName(target.serverName)));
-        }
-        if(!pinned) {
-            parameters.setEndpointIdentificationAlgorithm("HTTPS");
-        }
-        tls.setSSLParameters(parameters);
-        tls.setSoTimeout(remaining(deadline));
-        tls.startHandshake();
-        if(!pinned) {
-            /* Again, for platforms that do not honour the endpoint identification (older Android) */
-            HostnameChecker.verify(target.serverName, tls.getSession());
-        }
-        return tls;
+        return HostLookups.resolve("WebTunnel", resolver, host, deadline);
     }
 
     /*
@@ -410,27 +356,6 @@ public final class WebTunnelTransport implements Transport {
 
         public java.security.cert.X509Certificate[] getAcceptedIssuers() {
             return new java.security.cert.X509Certificate[0];
-        }
-    }
-
-    private SSLContext newContext(TrustManager pinned) throws IOException {
-        try {
-            final TrustManager[] managers;
-            if(pinned != null) {
-                managers = new TrustManager[] { pinned };
-            } else if(trustManager != null) {
-                managers = new TrustManager[] { trustManager };
-            } else {
-                final TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-                tmf.init((KeyStore) null);
-                managers = tmf.getTrustManagers();
-            }
-            /* A context of its own: nothing to resume from an earlier connection */
-            final SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, managers, null);
-            return context;
-        } catch (GeneralSecurityException e) {
-            throw new IOException("WebTunnel: no TLS context: "+ e.getMessage());
         }
     }
 
@@ -519,10 +444,6 @@ public final class WebTunnelTransport implements Transport {
 
     private static String safeStatus(String code) {
         return code.matches("[0-9]{3}") ? code : "?";
-    }
-
-    private static boolean isIpLiteral(String host) {
-        return host.indexOf(':') >= 0 || host.matches("[0-9.]+");
     }
 
     private static int remaining(long deadline) throws IOException {

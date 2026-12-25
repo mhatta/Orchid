@@ -65,7 +65,9 @@ public class WebTunnelTransportTest {
 				"-dname", "CN=localhost", "-ext", "san=dns:localhost", "-validity", "2",
 				"-keystore", store.getPath(), "-storetype", "PKCS12", "-storepass", "changeit", "-keypass", "changeit")
 				.redirectErrorStream(true).start();
-		p.getInputStream().close();
+		while(p.getInputStream().read() >= 0) {
+			// what it says; closed instead, keytool can end with SIGPIPE
+		}
 		assertTrue(p.waitFor(60, TimeUnit.SECONDS));
 		assertEquals(0, p.exitValue());
 		keyStore = KeyStore.getInstance("PKCS12");

@@ -52,7 +52,7 @@ public class HostLookupsTest {
         for(final String h: hosts) {
             results.add(callers.submit(new Callable<InetAddress[]>() {
                 public InetAddress[] call() throws IOException {
-                    return HostLookups.resolve(r, h, System.currentTimeMillis() + 15000);
+                    return HostLookups.resolve("WebTunnel", r, h, System.currentTimeMillis() + 15000);
                 }
             }));
         }
@@ -107,7 +107,7 @@ public class HostLookupsTest {
     public void aLookupNobodyWaitsForIsCancelled() throws Exception {
         final HeldResolver r = new HeldResolver();
         try {
-            HostLookups.resolve(r, "secret.example", System.currentTimeMillis() + 300);
+            HostLookups.resolve("WebTunnel", r, "secret.example", System.currentTimeMillis() + 300);
             fail();
         } catch (SocketTimeoutException expected) {
             assertFalse(expected.getMessage().contains("secret"));
@@ -129,8 +129,8 @@ public class HostLookupsTest {
                 return new InetAddress[] { InetAddress.getLoopbackAddress() };
             }
         };
-        HostLookups.resolve(r, "bridge.example", System.currentTimeMillis() + 5000);
-        HostLookups.resolve(r, "bridge.example", System.currentTimeMillis() + 5000);
+        HostLookups.resolve("WebTunnel", r, "bridge.example", System.currentTimeMillis() + 5000);
+        HostLookups.resolve("WebTunnel", r, "bridge.example", System.currentTimeMillis() + 5000);
         assertEquals("addresses are not cached here", 2, calls.get());
     }
 }
