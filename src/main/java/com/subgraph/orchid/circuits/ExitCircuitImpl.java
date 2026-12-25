@@ -46,7 +46,7 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 	}
 
 	public Stream openExitStream(String target, int port, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
-		final StreamImpl stream = createNewStream();
+		final StreamImpl stream = createStreamToOpen(false);
 		try {
 			stream.openExit(target, port, beginFlags(port), timeout);
 			return stream;
@@ -58,7 +58,7 @@ public class ExitCircuitImpl extends CircuitImpl implements ExitCircuit {
 	
 	/* RELAY_RESOLVE on this circuit (see StreamImpl#resolve) */
 	ResolveAnswer resolve(String hostname, long timeout) throws InterruptedException, TimeoutException, StreamConnectFailedException {
-		return createNewStream().resolve(hostname, timeout);
+		return createStreamToOpen(false).resolve(hostname, timeout);
 	}
 
 	/*

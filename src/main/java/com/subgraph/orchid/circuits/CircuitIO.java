@@ -919,9 +919,17 @@ public class CircuitIO implements DashboardRenderable {
         offerSentinel(relayCellResponseQueue, DESTROYED_RELAY_CELL);
     }
 
+    /*
+     * Null on a circuit that is closed (3.6.0): destroyCircuit() has closed
+     * the streams it found, and one added after that would wait for an
+     * answer until its timeout.
+     */
     StreamImpl createNewStream(boolean autoclose) {
         streamLock.lock();
         try {
+            if(isClosed) {
+                return null;
+            }
             final int streamId = nextFreeStreamId();
             final StreamImpl stream = new StreamImpl(circuit, circuit.getFinalCircuitNode(), streamId, autoclose);
             streamMap.put(streamId, stream);

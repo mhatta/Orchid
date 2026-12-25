@@ -79,7 +79,7 @@ public class InternalCircuitImpl extends CircuitImpl implements InternalCircuit,
 		if(type != InternalType.HS_DIRECTORY) {
 			throw new IllegalStateException("Cannot open directory stream on internal circuit with type "+ type);
 		}
-		final StreamImpl stream = createNewStream();
+		final StreamImpl stream = createStreamToOpen(false);
 		try {
 			stream.openDirectory(timeout);
 			return stream;
@@ -111,7 +111,7 @@ public class InternalCircuitImpl extends CircuitImpl implements InternalCircuit,
 		if(type != InternalType.HS_CIRCUIT) {
 			throw new IllegalStateException("Cannot open stream to hidden service from internal circuit type "+ type);
 		}
-		final StreamImpl stream = createNewStream();
+		final StreamImpl stream = createStreamToOpen(false);
 		try {
 			stream.openExit("", port, timeout);
 			return stream;

@@ -410,9 +410,23 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         io.deliverRelayCell(cell);
     }
 
-    protected StreamImpl createNewStream(boolean autoclose) {
-        return io.createNewStream(autoclose);
+    /* For a stream to be opened: at once an error if the circuit has closed, which another circuit may make good */
+    StreamImpl createStreamToOpen(boolean autoclose) throws StreamConnectFailedException {
+        final StreamImpl stream = io.createNewStream(autoclose);
+        if(stream == null) {
+            throw StreamConnectFailedException.circuitClosed();
+        }
+        return stream;
     }
+
+    protected StreamImpl createNewStream(boolean autoclose) {
+        final StreamImpl stream = io.createNewStream(autoclose);
+        if(stream == null) {
+            throw new TorException("No stream on a closed circuit");
+        }
+        return stream;
+    }
+
     protected StreamImpl createNewStream() {
         return createNewStream(false);
     }

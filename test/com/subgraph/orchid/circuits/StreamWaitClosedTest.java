@@ -87,4 +87,19 @@ public class StreamWaitClosedTest {
 		assertFalse(e.isCircuitClosed());
 		assertFalse(e.isReasonRetryable());
 	}
+
+	/* A stream asked for just after the circuit closed (3.6.0): no wait at all */
+	@Test(timeout = 15000)
+	public void testNoStreamOnAClosedCircuit() throws Exception {
+		final CircuitImpl circuit = CongestionControlTest.buildExitCircuit(new FakeRelay(3));
+		circuit.destroyCircuit();
+		final long start = System.currentTimeMillis();
+		try {
+			circuit.createStreamToOpen(false).openExit("example.com", 80, 3000);
+			fail("a stream on a closed circuit");
+		} catch(StreamConnectFailedException e) {
+			assertCircuitClosed(e, System.currentTimeMillis() - start);
+		}
+		assertTrue(circuit.getActiveStreams().isEmpty());
+	}
 }

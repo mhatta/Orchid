@@ -18,7 +18,7 @@ public class DirectoryCircuitImpl extends CircuitImpl implements DirectoryCircui
 	}
 	
 	public Stream openDirectoryStream(long timeout, boolean autoclose) throws InterruptedException, TimeoutException, StreamConnectFailedException {
-		final StreamImpl stream = createNewStream(autoclose);
+		final StreamImpl stream = createStreamToOpen(autoclose);
 		try {
 			stream.openDirectory(timeout);
 			return stream;
