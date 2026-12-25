@@ -541,11 +541,16 @@ final class ConfluxSet {
 	 * other cells go on the current leg if none has.
 	 */
 	void send(RelayCell cell) {
+		send(cell, null);
+	}
+
+	/* With the stream that sends the cell, or null: false if it ended before a leg had room (3.6.0) */
+	boolean send(RelayCell cell, SendWait stream) {
 		final boolean isData = cell.getRelayCommand() == RelayCell.RELAY_DATA;
 		while(true) {
 			if(state == State.CLOSED) {
 				if(!isData) {
-					return;		// its stream is closing too
+					return true;		// its stream is closing too
 				}
 				throw new TorException("Conflux set closed: "+ closeReason);
 			}
@@ -558,7 +563,7 @@ final class ConfluxSet {
 				}
 				if(leg != null) {
 					sendOn(leg, cell);
-					return;
+					return true;
 				}
 				synchronized(windowSignal) {
 					epoch = windowEpoch;
@@ -566,9 +571,12 @@ final class ConfluxSet {
 			} finally {
 				sendLock.unlock();
 			}
+			if(stream != null && stream.millisLeft() < 0) {
+				return false;
+			}
 			synchronized(windowSignal) {
 				try {
-					while(epoch == windowEpoch && state != State.CLOSED) {
+					while(epoch == windowEpoch && state != State.CLOSED && (stream == null || stream.millisLeft() >= 0)) {
 						windowSignal.wait(1000);
 					}
 				} catch (InterruptedException e) {

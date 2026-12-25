@@ -642,24 +642,38 @@ public class CircuitIO implements DashboardRenderable {
      * it must keep reading to receive the SENDMEs that open the window.
      */
     void sendRelayCellTo(RelayCell cell, CircuitNode targetNode) {
+        sendRelayCellTo(cell, targetNode, null);
+    }
+
+    /* With the stream that sends the cell, or null: false if it ended before there was room */
+    boolean sendRelayCellTo(RelayCell cell, CircuitNode targetNode, SendWait stream) {
         final ConfluxSet conflux = circuit.getConflux();
         if(conflux != null && conflux.wasLinked() && ConfluxCells.isMultiplexed(cell.getRelayCommand())) {
             // A cell of a stream on a conflux set goes by the leg the set chooses (3.5.0)
-            conflux.send(cell);
-            return;
+            return conflux.send(cell, stream);
         }
-        sendRelayCellDirect(cell, targetNode);
+        return sendRelayCellDirect(cell, targetNode, stream);
     }
 
     /* Send on this circuit, whatever conflux set it belongs to */
     void sendRelayCellDirect(RelayCell cell, CircuitNode targetNode) {
+        sendRelayCellDirect(cell, targetNode, null);
+    }
+
+    private boolean sendRelayCellDirect(RelayCell cell, CircuitNode targetNode, SendWait stream) {
         final boolean isData = cell.getRelayCommand() == RelayCell.RELAY_DATA;
         while(true) {
             if(isData) {
-                targetNode.waitForSendWindow();
+                if(stream != null && targetNode instanceof CircuitNodeImpl) {
+                    if(!((CircuitNodeImpl) targetNode).waitForSendWindow(stream)) {
+                        return false;
+                    }
+                } else {
+                    targetNode.waitForSendWindow();
+                }
                 if(isClosed) {
                     // The window was opened to let us go: see destroyCircuit()
-                    return;
+                    return true;
                 }
             }
             relaySendLock.lock();
@@ -689,7 +703,7 @@ public class CircuitIO implements DashboardRenderable {
 
                 expectRepliesTo(cell.getRelayCommand());
                 sendCell(cell);
-                return;
+                return true;
             } finally {
                 relaySendLock.unlock();
             }

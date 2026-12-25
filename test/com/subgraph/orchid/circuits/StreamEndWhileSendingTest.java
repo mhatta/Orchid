@@ -243,4 +243,103 @@ public class StreamEndWhileSendingTest {
 		assertEquals(STREAM_WINDOW + 1, relay.hops.get(EXIT).dataReceived);
 		assertNull(circuit.getDestroyReason());
 	}
+
+	/*
+	 * The circuit's window, which the exit opens by acknowledging data, or
+	 * does not.  The end of the stream ends the wait for it too (3.6.0).
+	 */
+	private void circuitWindowWaitEnds(boolean flowControl, boolean byTheExit) throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = circuit(relay, flowControl);
+		relay.hops.get(EXIT).answerSendmes = false;
+		if(!flowControl) {
+			// A stream's window is half of the circuit's
+			for(int i = 0; i < 2; i++) {
+				final AtomicReference<Throwable> ignored = new AtomicReference<Throwable>();
+				waitUntilWaiting(writer(circuit.createNewStream(), ignored));
+			}
+		}
+		final StreamImpl stream = circuit.createNewStream();
+		final AtomicReference<Throwable> thrown = new AtomicReference<Throwable>();
+		final Thread t = writer(stream, thrown);
+		waitUntilWaiting(t);
+		assertFalse(((CircuitNodeImpl) stream.getTargetNode()).hasSendWindow());
+
+		if(byTheExit) {
+			relay.sendBackward(EXIT, RelayCell.RELAY_END, stream.getStreamId(), new byte[] { RelayCell.REASON_DONE });
+		} else {
+			stream.close();
+		}
+		t.join(3000);
+		assertFalse("the writer still waits", t.isAlive());
+		assertTrue(String.valueOf(thrown.get()), thrown.get() instanceof IOException);
+		assertNull(circuit.getDestroyReason());
+	}
+
+	@Test(timeout = 20000)
+	public void testWaitForTheCircuitEndsWithTheStream() throws Exception {
+		circuitWindowWaitEnds(true, true);
+		circuitWindowWaitEnds(true, false);
+		circuitWindowWaitEnds(false, true);
+		circuitWindowWaitEnds(false, false);
+	}
+
+	/* The last data of a stream that is closed does not wait for ever */
+	@Test(timeout = 20000)
+	public void testCloseGivesUpSendingTheLastData() throws Exception {
+		StreamImpl.setCloseWaitForTests(500);
+		try {
+			for(boolean flowControl: new boolean[] { true, false }) {
+				final FakeRelay relay = new FakeRelay(3);
+				final CircuitImpl circuit = circuit(relay, flowControl);
+				relay.hops.get(EXIT).answerSendmes = false;
+				final StreamImpl filler = circuit.createNewStream();
+				waitUntilWaiting(writer(filler, new AtomicReference<Throwable>()));
+				if(!flowControl) {
+					waitUntilWaiting(writer(circuit.createNewStream(), new AtomicReference<Throwable>()));
+				}
+				final StreamImpl stream = circuit.createNewStream();
+				stream.getOutputStream().write(new byte[10]);
+				final Thread closer = new Thread(new Runnable() {
+					public void run() {
+						stream.close();
+					}
+				}, "closer");
+				closer.setDaemon(true);
+				closer.start();
+				closer.join(200);
+				assertTrue(closer.isAlive());
+				closer.join(3000);
+				assertFalse("close() still waits", closer.isAlive());
+				assertFalse(circuit.getActiveStreams().contains(stream));
+			}
+		} finally {
+			StreamImpl.setCloseWaitForTests(0);
+		}
+	}
+
+	/* The client resets its connection while the server is silent (3.6.0) */
+	@Test(timeout = 20000)
+	public void testProxyConnectionEndsWhenTheClientResetsIt() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = circuit(relay, true);
+		final StreamImpl stream = circuit.createNewStream();
+		final ServerSocket ss = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+		final Socket client = new Socket(ss.getInetAddress(), ss.getLocalPort());
+		final Socket proxySide = ss.accept();
+		ss.close();
+		final Thread proxy = new Thread(new Runnable() {
+			public void run() {
+				SocksStreamConnection.runConnection(proxySide, stream);
+			}
+		}, "proxy connection");
+		proxy.setDaemon(true);
+		proxy.start();
+		Thread.sleep(200);
+		client.setSoLinger(true, 0);
+		client.close();
+		proxy.join(3000);
+		assertFalse("the proxy connection still waits", proxy.isAlive());
+		assertTrue(circuit.getActiveStreams().isEmpty());
+	}
 }

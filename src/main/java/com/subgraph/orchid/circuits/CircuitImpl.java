@@ -309,6 +309,11 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         io.sendRelayCellTo(cell, cell.getCircuitNode());
     }
 
+    /* A DATA cell of a stream; false if the stream ended before there was room for it */
+    boolean sendStreamData(RelayCell cell, SendWait stream) {
+        return io.sendRelayCellTo(cell, cell.getCircuitNode(), stream);
+    }
+
     public void sendRelayCellToFinalNode(RelayCell cell) {
         io.sendRelayCellTo(cell, getFinalCircuitNode());
     }

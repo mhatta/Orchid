@@ -161,7 +161,7 @@ final class HttpTunnelClientTask implements Runnable {
         socket.getOutputStream().write("HTTP/1.0 200 Connection established\r\n\r\n".getBytes(LATIN1));
         socket.getOutputStream().flush();
         setReadTimeout(0);
-        SocksStreamConnection.runConnection(socket, stream);
+        SocksStreamConnection.runConnection(socket, stream, sessions);
     }
 
     /*

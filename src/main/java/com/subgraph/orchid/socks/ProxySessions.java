@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -54,6 +55,46 @@ final class ProxySessions {
 
     synchronized void closed(Socket s) {
         open.remove(s);
+        connections.remove(s);
+    }
+
+    /* The connections whose stream is open (3.6.0) */
+    private final Map<Socket, SocksStreamConnection> connections = new HashMap<Socket, SocksStreamConnection>();
+
+    /** The stream of the client on <code>s</code> is open.  False if the client's socket was closed meanwhile. */
+    synchronized boolean connected(Socket s, SocksStreamConnection connection) {
+        if(s.isClosed()) {
+            return false;
+        }
+        if(open.containsKey(s)) {
+            connections.put(s, connection);
+        }
+        return true;
+    }
+
+    /**
+     * Close the connection that has waited longest to send, if one has for
+     * <code>minMillis</code> with nothing coming from the server either, to
+     * make room for another client.
+     */
+    boolean closeMostStalled(long minMillis) {
+        SocksStreamConnection worst = null;
+        synchronized(this) {
+            long longest = Math.max(1, minMillis);
+            for(Iterator<SocksStreamConnection> i = connections.values().iterator(); i.hasNext(); ) {
+                final SocksStreamConnection c = i.next();
+                final long t = c.getStalledMillis();
+                if(t >= longest) {
+                    longest = t;
+                    worst = c;
+                }
+            }
+        }
+        if(worst == null) {
+            return false;
+        }
+        worst.abort();
+        return true;
     }
 
     /**
@@ -107,10 +148,15 @@ final class ProxySessions {
      */
     int close(String profile) {
         final List<Socket> sockets = new ArrayList<Socket>();
+        final List<SocksStreamConnection> streams = new ArrayList<SocksStreamConnection>();
         synchronized(this) {
             for(Map.Entry<Socket, String> e: open.entrySet()) {
                 if(profile == null || profile.equals(e.getValue())) {
                     sockets.add(e.getKey());
+                    final SocksStreamConnection c = connections.get(e.getKey());
+                    if(c != null) {
+                        streams.add(c);
+                    }
                 }
             }
         }
@@ -120,6 +166,9 @@ final class ProxySessions {
             } catch (IOException e) {
                 // closed anyway
             }
+        }
+        for(SocksStreamConnection c: streams) {
+            c.abort();
         }
         return sockets.size();
     }

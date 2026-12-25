@@ -47,7 +47,9 @@ public class TorOutputStream extends OutputStream {
 			if(!mayBeSent) {
 				throw new TorException("The stream ended");
 			}
-			stream.getCircuit().sendRelayCell(currentOutputCell);
+			if(!stream.sendData(currentOutputCell, closing)) {
+				throw new TorException("The stream ended");
+			}
 			bytesSent += length;
 			stream.countStreamBytesWritten(length);
 			stream.noteDataSent(length);

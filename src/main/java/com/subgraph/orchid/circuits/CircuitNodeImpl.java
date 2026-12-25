@@ -326,14 +326,34 @@ public class CircuitNodeImpl implements CircuitNode {
 	}
 
 	public void waitForSendWindow() {
+		waitForSendWindow(null);
+	}
+
+	/*
+	 * As above, but no longer than the stream that sends has use for it
+	 * (3.6.0; stream may be null): false if it ended.
+	 */
+	boolean waitForSendWindow(SendWait stream) {
 		synchronized(windowLock) {
 			while(availableSendWindow() <= 0 && !circuitClosed) {
+				final long left = (stream == null) ? 0 : stream.millisLeft();
+				if(left < 0) {
+					return false;
+				}
 				try {
-					windowLock.wait();
+					windowLock.wait(left);
 				} catch (InterruptedException e) {
 					throw new TorException("Thread interrupted while waiting for circuit send window");
 				}
 			}
+			return true;
+		}
+	}
+
+	/* A stream ended: whoever waits to send on it looks again */
+	void wakeSenders() {
+		synchronized(windowLock) {
+			windowLock.notifyAll();
 		}
 	}
 

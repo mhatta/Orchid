@@ -171,6 +171,7 @@ public class StreamImpl implements Stream, DashboardRenderable {
                 // A thread that waits to send: see waitForStreamWindow()
                 windowLock.notifyAll();
             }
+            wakeCircuitWindowWaiters();
         } else if(cell.getRelayCommand() == RelayCell.RELAY_CONNECTED) {
             synchronized(waitConnectLock) {
                 relayConnectedReceived = true;
@@ -510,8 +511,10 @@ public class StreamImpl implements Stream, DashboardRenderable {
                 return;
             }
             isClosed = true;
+            closedNanos = System.nanoTime();
             windowLock.notifyAll();
         }
+        wakeCircuitWindowWaiters();
         synchronized(waitConnectLock) {
             // A thread waiting for CONNECTED or RESOLVED gives up at once (3.5.0)
             waitConnectLock.notifyAll();
@@ -691,17 +694,65 @@ public class StreamImpl implements Stream, DashboardRenderable {
      * window.  False if none may be sent any more, see waitForStreamWindow().
      */
     boolean waitForSendWindowAndDecrement(boolean closing) {
-        if(!waitForStreamWindow(true, closing)) {
-            return false;
+        return waitForStreamWindow(true, closing) && waitForCircuitWindow(sendWait(closing));
+    }
+
+    /*
+     * Send a DATA cell for which waitForSendWindowAndDecrement() returned
+     * true.  Another stream may have taken the room meanwhile; false if this
+     * one ended while waiting for more.
+     */
+    boolean sendData(RelayCell cell, boolean closing) {
+        return circuit.sendStreamData(cell, sendWait(closing));
+    }
+
+    /*
+     * How long the last of the data waits for room once the application has
+     * closed the stream (3.6.0).  Without a limit an exit that acknowledges
+     * nothing kept the closing thread for as long as the circuit lived.
+     */
+    private final static long CLOSE_WAIT_MILLIS = 60 * 1000;
+    private static volatile long closeWaitMillis = CLOSE_WAIT_MILLIS;
+    private volatile long closedNanos;
+
+    static void setCloseWaitForTests(long millis) {
+        closeWaitMillis = (millis > 0) ? millis : CLOSE_WAIT_MILLIS;
+    }
+
+    /* 0 if the stream is open; else what is left of the time above, or -1 */
+    private long closeWaitLeft() {
+        if(!isClosed) {
+            return 0;
         }
-        waitForCircuitWindow();
-        return true;
+        final long left = closeWaitMillis - (System.nanoTime() - closedNanos) / 1000000;
+        return (left > 0) ? left : -1;
+    }
+
+    private SendWait sendWait(final boolean closing) {
+        return new SendWait() {
+            public long millisLeft() {
+                if(relayEndReceived || circuit.isClosedForSending() || (isClosed && !closing)) {
+                    return -1;
+                }
+                return closeWaitLeft();
+            }
+        };
+    }
+
+    private void wakeCircuitWindowWaiters() {
+        if(targetNode instanceof CircuitNodeImpl) {
+            ((CircuitNodeImpl) targetNode).wakeSenders();
+        }
+        final ConfluxSet conflux = circuit.getConflux();
+        if(conflux != null) {
+            conflux.wakeSenders();
+        }
     }
 
     @Override
     public void waitForSendWindow() {
         if(waitForStreamWindow(false, false)) {
-            waitForCircuitWindow();
+            waitForCircuitWindow(sendWait(false));
         }
     }
 
@@ -730,8 +781,12 @@ public class StreamImpl implements Stream, DashboardRenderable {
                     // The last cell, which the exit has room for
                     return true;
                 }
+                final long left = closeWaitLeft();
+                if(left < 0) {
+                    return false;
+                }
                 try {
-                    windowLock.wait();
+                    windowLock.wait(left);
                 } catch (InterruptedException e) {
                     throw new TorException("Thread interrupted while waiting for "+ (flowControl ? "XON" : "stream package window"));
                 }
@@ -743,12 +798,17 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
     }
 
-    private void waitForCircuitWindow() {
+    /* False if the stream ended before there was room */
+    private boolean waitForCircuitWindow(SendWait wait) {
         final ConfluxSet conflux = circuit.getConflux();
         if(conflux == null || !conflux.isLinked()) {
             // On a conflux set the window of whatever leg the set chooses (ConfluxSet#send)
+            if(targetNode instanceof CircuitNodeImpl) {
+                return ((CircuitNodeImpl) targetNode).waitForSendWindow(wait);
+            }
             targetNode.waitForSendWindow();
         }
+        return true;
     }
 
     public String toString() {

@@ -311,12 +311,41 @@ public class SocksPortListenerImpl implements SocksPortListener {
         closeQuietly(s);
     }
 
+    /*
+     * With every place taken, a client whose upload has not moved for this
+     * long, with nothing coming from the server either, makes room (3.6.0).
+     * A web site that does not read what it is sent, or an exit that
+     * acknowledges nothing, could otherwise take all the places and keep
+     * them: a client that gives up is not noticed while its data waits.
+     */
+    static final long STALLED_MS = 60 * 1000;
+    /* How long to wait for the place once the connection is closed */
+    private static final long STALLED_SLOT_WAIT_MS = 1000;
+    private volatile long stalledMillis = STALLED_MS;
+
+    void setStalledMillisForTests(long millis) {
+        stalledMillis = millis;
+    }
+
+    private boolean takeStalledSlot() {
+        if(!sessions.closeMostStalled(stalledMillis)) {
+            return false;
+        }
+        logger.info("Closed a proxy connection that could not send for "+ (stalledMillis / 1000) +" seconds or more, to make room for another");
+        try {
+            return clientSlots.tryAcquire(STALLED_SLOT_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     private void acceptClient(Socket s, boolean httpTunnel) {
         if(isPaused) {
             refuse(s);
             return;
         }
-        if(!clientSlots.tryAcquire()) {
+        if(!clientSlots.tryAcquire() && !takeStalledSlot()) {
             logger.warn("Too many SOCKS clients (limit "+ MAX_CONCURRENT_CLIENTS +"), refusing a connection");
             closeQuietly(s);
             return;

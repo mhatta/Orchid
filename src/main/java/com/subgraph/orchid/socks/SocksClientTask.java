@@ -224,7 +224,7 @@ public class SocksClientTask implements Runnable {
 
     private void runOpenConnection(Stream stream) {
         clearNegotiationTimeout();
-        SocksStreamConnection.runConnection(socket, stream);
+        SocksStreamConnection.runConnection(socket, stream, sessions);
     }
 
     private Stream openConnectStream(SocksRequest request) throws InterruptedException, TimeoutException, OpenFailedException {
