@@ -15,6 +15,8 @@ import java.util.List;
  * @since 3.6.0
  */
 public final class MoatFront {
+	private static final String LABEL = "[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+
 	private final String reflectorHost;
 	private final String reflectorPath;
 	private final List<String> fronts;
@@ -63,7 +65,7 @@ public final class MoatFront {
 	}
 
 	private static String checkHost(String host) {
-		if(host.length() > 253 || !host.matches("[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?")) {
+		if(host.length() > 253 || !host.matches(LABEL +"(\\."+ LABEL +")*")) {
 			throw new IllegalArgumentException("A Moat target with a malformed host name");
 		}
 		return host;

@@ -126,4 +126,26 @@ public class ConnectionTimeoutTest {
 		assertTrue("waited "+ waited +" ms", waited < TIMEOUT + 3000);
 		assertTrue(socket.isClosed());
 	}
+
+	/*
+	 * A TLS record of 16 KB, a byte at a time: each byte starts the socket's
+	 * read timeout again, so up to 3.5.0 the handshake had no limit (3.6.0).
+	 */
+	@Test(timeout = 20000)
+	public void testTrickleDuringTlsHandshake() throws Exception {
+		server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+		TrickleServer.start(server);
+		final SSLSocket socket = new ConnectionSocketFactory().createSocket();
+		final ConnectionImpl c = connection(socket);
+		final long start = System.nanoTime();
+		try {
+			c.connect();
+			fail("expected ConnectionTimeoutException");
+		} catch(ConnectionTimeoutException expected) {
+		}
+		final long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+		assertTrue("waited "+ waited +" ms", waited < TIMEOUT + 3000);
+		assertTrue(socket.isClosed());
+		org.junit.Assert.assertFalse("the relay is to blame", c.isClosedByOrchid());
+	}
 }

@@ -539,4 +539,32 @@ public class MoatClientTest {
 			assertEquals(MoatException.Reason.NO_TRANSPORT, e.getReason());
 		}
 	}
+
+	/* A front whose answers never end, a byte at a time, does not outlast the timeout */
+	@Test(timeout = 60000)
+	public void testAFrontThatTrickles() throws Exception {
+		final java.net.ServerSocket trickle = new java.net.ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+		try {
+			com.subgraph.orchid.connections.TrickleServer.start(trickle);
+			final MoatClient client = client(TARGET);
+			client.setFrontPortForTests(trickle.getLocalPort());
+			client.setTimeout(1000);
+			final long start = System.nanoTime();
+			failsWith(MoatException.Reason.TIMEOUT, client);
+			assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 5000);
+		} finally {
+			trickle.close();
+		}
+	}
+
+	@Test
+	public void testFrontsThatNoServerCanBe() {
+		for(String host: new String[] { "a..b", "a.-b", "a-.b", "a."+ new String(new char[64]).replace('\0', 'x') }) {
+			try {
+				MoatFront.parse("https://reflector.example|"+ host);
+				fail(host);
+			} catch(IllegalArgumentException expected) {
+			}
+		}
+	}
 }

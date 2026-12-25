@@ -427,4 +427,28 @@ public class WebTunnelTransportTest {
 			assertFalse(expected.getMessage().contains("secret"));
 		}
 	}
+
+	/*
+	 * A server that sends its answer a byte at a time: up to 3.5.0 each byte
+	 * gave it the whole time again, and the next bridge had to wait (3.6.0).
+	 */
+	@Test(timeout = 30000)
+	public void testAServerThatTrickles() throws Exception {
+		final java.net.ServerSocket server = new java.net.ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+		try {
+			com.subgraph.orchid.connections.TrickleServer.start(server);
+			final Map<String, String> args = new HashMap<String, String>();
+			args.put("url", "https://127.0.0.1:"+ server.getLocalPort() +"/secret-path");
+			final long start = System.nanoTime();
+			try {
+				new WebTunnelTransport().connect(PLACEHOLDER, args, 1000);
+				fail();
+			} catch(java.net.SocketTimeoutException expected) {
+				assertTrue(expected.getMessage(), expected.getMessage().startsWith("WebTunnel"));
+			}
+			assertTrue((System.nanoTime() - start) / 1000000 < 5000);
+		} finally {
+			server.close();
+		}
+	}
 }

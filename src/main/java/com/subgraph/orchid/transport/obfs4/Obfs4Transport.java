@@ -9,6 +9,7 @@ import java.security.SecureRandom;
 import java.util.Map;
 
 import com.subgraph.orchid.BridgeConnectionFailure;
+import com.subgraph.orchid.misc.SocketDeadline;
 import com.subgraph.orchid.encoders.Base64;
 import com.subgraph.orchid.transport.Transport;
 import com.subgraph.orchid.transport.TransportException;
@@ -175,6 +176,8 @@ public final class Obfs4Transport implements Transport {
 			tcp.setTcpNoDelay(true);
 			tcp.setSoTimeout((int) Math.max(1, deadline - System.currentTimeMillis()));
 			final Obfs4Socket socket;
+			// The read timeout alone starts again with each byte (3.6.0)
+			final SocketDeadline limit = SocketDeadline.start(deadline, tcp);
 			try {
 				socket = Obfs4Socket.handshake(tcp, keys.nodeId, keys.identityKey, keys.iatMode, random);
 			} catch(SocketTimeoutException e) {
@@ -184,8 +187,13 @@ public final class Obfs4Transport implements Transport {
 			} catch(InterruptedIOException e) {
 				throw e;
 			} catch(IOException e) {
+				if(limit.end()) {
+					throw new SocketTimeoutException("obfs4: timed out waiting for the bridge's handshake");
+				}
 				throw new TransportException(BridgeConnectionFailure.TRANSPORT,
 						"obfs4: the handshake with the bridge failed ("+ e.getClass().getSimpleName() +")");
+			} finally {
+				limit.end();
 			}
 			tcp.setSoTimeout(0);
 			done = true;

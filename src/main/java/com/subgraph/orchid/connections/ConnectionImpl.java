@@ -43,6 +43,7 @@ import com.subgraph.orchid.crypto.TorRandom;
 import com.subgraph.orchid.dashboard.DashboardRenderable;
 import com.subgraph.orchid.dashboard.DashboardRenderer;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.misc.SocketDeadline;
 import com.subgraph.orchid.logging.SafeLogging;
 import com.subgraph.orchid.misc.TrafficCounter;
 
@@ -318,7 +319,22 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
          * may then wait as long as the relay is quiet.
          */
         socket.setSoTimeout((int) Math.max(1, remainingHandshakeTime()));
-        socket.startHandshake();
+        // The read timeout alone starts again with each byte (3.6.0)
+        final SocketDeadline limit = SocketDeadline.start(handshakeDeadline, new java.io.Closeable() {
+            public void close() {
+                closeSocket();
+            }
+        });
+        try {
+            socket.startHandshake();
+        } catch (IOException e) {
+            if(limit.end()) {
+                throw new SocketTimeoutException("TLS handshake timed out");
+            }
+            throw e;
+        } finally {
+            limit.end();
+        }
         socket.setSoTimeout(0);
         socket.setKeepAlive(true);
         final ConnectionHandshake handshake = ConnectionHandshake.createHandshake(config, this, socket);

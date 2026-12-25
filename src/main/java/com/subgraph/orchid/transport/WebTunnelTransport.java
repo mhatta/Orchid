@@ -19,6 +19,7 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.X509TrustManager;
 
 import com.subgraph.orchid.BridgeConnectionFailure;
+import com.subgraph.orchid.misc.SocketDeadline;
 
 /**
  * The client side of WebTunnel, the pluggable transport that makes a
@@ -149,17 +150,26 @@ public final class WebTunnelTransport implements Transport {
         final HttpsConnector connector = new HttpsConnector("WebTunnel", trustManager, resolver);
         final Socket tcp = connector.connectTcp(target.connectHost, target.connectPort, deadline);
         SSLSocket tls = null;
+        final SocketDeadline limit = SocketDeadline.start(deadline, tcp);
         try {
             tls = connector.startTls(tcp, target.serverName, target.connectPort,
                     (target.pinnedChainHash == null) ? null : new PinnedChainTrustManager(target.pinnedChainHash), deadline);
             upgrade(tls, target, deadline);
             tls.setSoTimeout(0);
+            if(limit.end()) {
+                throw new java.net.SocketTimeoutException();
+            }
             return tls;
         } catch(IOException e) {
+            final boolean late = limit.end();
             closeQuietly(tls);
             closeQuietly(tcp);
+            if(late) {
+                throw new java.net.SocketTimeoutException("WebTunnel: timed out waiting for the server");
+            }
             throw e;
         } catch(RuntimeException e) {
+            limit.end();
             closeQuietly(tls);
             closeQuietly(tcp);
             throw e;

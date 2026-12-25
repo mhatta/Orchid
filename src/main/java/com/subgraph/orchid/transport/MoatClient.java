@@ -21,6 +21,7 @@ import com.subgraph.orchid.circuits.guards.Bridges;
 import com.subgraph.orchid.config.TorConfigBridgeLine;
 import com.subgraph.orchid.config.TorConfigImpl;
 import com.subgraph.orchid.logging.Logger;
+import com.subgraph.orchid.misc.SocketDeadline;
 
 /**
  * Asks the Tor Project for bridges where Tor is blocked, as "Request
@@ -260,6 +261,14 @@ public final class MoatClient {
 			final int cancelledBefore) throws IOException {
 		final HttpsConnector connector = new HttpsConnector("Moat", trustManager, resolver);
 		final List<Socket> used = Collections.synchronizedList(new ArrayList<Socket>());
+		// The read timeouts alone start again with each byte
+		final SocketDeadline limit = SocketDeadline.start(deadline, new java.io.Closeable() {
+			public void close() {
+				for(Socket s: used.toArray(new Socket[0])) {
+					HttpsConnector.closeQuietly(s);
+				}
+			}
+		});
 		try {
 			final MeekSocket meek = new MeekSocket(new MeekSocket.Front() {
 				public SSLSocket connect() throws IOException {
@@ -282,7 +291,12 @@ public final class MoatClient {
 			tls.getOutputStream().write(request.toByteArray());
 			tls.getOutputStream().flush();
 			return parseAnswer(HttpReply.read(new BufferedInputStream(tls.getInputStream()), MAX_ANSWER));
+		} catch(MoatException e) {
+			throw e;
+		} catch(IOException e) {
+			throw limit.end() ? new SocketTimeoutException("Moat: the front did not answer in time") : e;
 		} finally {
+			limit.end();
 			synchronized(lock) {
 				open.removeAll(used);
 			}
