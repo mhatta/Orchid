@@ -56,6 +56,13 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
     private final static int CONNECTION_IDLE_TIMEOUT = 5 * 60 * 1000; // 5 minutes
     private final static int DEFAULT_CONNECT_TIMEOUT = 5000;
     /*
+     * A pluggable transport does more in its time than a TCP connection:
+     * WebTunnel looks up a name, connects, and does TLS and an HTTP request,
+     * and obfs4 its handshake.  With the 5 seconds above (up to 3.5.0) a
+     * bridge on a slow network was given up while it was still answering.
+     */
+    private final static int TRANSPORT_CONNECT_TIMEOUT = 15000;
+    /*
      * How long the TLS handshake and the Tor link handshake (VERSIONS,
      * CERTS, AUTH_CHALLENGE, NETINFO) may take together.  Before there was
      * no limit: a relay that accepted the TCP connection and then said
@@ -475,7 +482,7 @@ public class ConnectionImpl implements Connection, DashboardRenderable {
             throw new IOException("no TLS socket factory for pluggable transports");
         }
         final InetSocketAddress address = routerToSocketAddress(router);
-        final Socket raw = transport.connect(address, ((BridgeRouter) router).getTransportArguments(), DEFAULT_CONNECT_TIMEOUT);
+        final Socket raw = transport.connect(address, ((BridgeRouter) router).getTransportArguments(), TRANSPORT_CONNECT_TIMEOUT);
         if(raw == null || !raw.isConnected()) {
             throw new TransportException(BridgeConnectionFailure.TRANSPORT, "the pluggable transport \""+ transportName +"\" did not connect");
         }
