@@ -36,6 +36,11 @@ public class CircuitNodeChooser {
         return chooseByBandwidth(filteredCandidates, WeightRule.WEIGHT_FOR_EXIT);
     }
 
+    /* The candidates that ExitNodes, ExcludeExitNodes and ExcludeNodes allow as exits */
+    List<Router> filterAllowedExits(List<Router> candidates) {
+        return configNodeFilter.filterExitCandidates(candidates);
+    }
+
     /*
      * Choose a directory cache to fetch documents from over a one-hop
      * BEGIN_DIR circuit.

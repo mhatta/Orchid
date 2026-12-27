@@ -280,10 +280,40 @@ public class CircuitPathChooser {
 		});
 	}
 
+	/*
+	 * Of the exits that ExitNodes and ExcludeExitNodes allow, one of those
+	 * that serve the most of the targets.  In 3.6.0 the exits that serve the
+	 * most were found first, among all of them, and those lists applied to
+	 * the result: one target that only other exits serve then left none.
+	 */
 	public Router chooseExitNodeForTargets(List<ExitTarget> targets) {
 		final List<Router> routers = filterForExitTargets(
-				getUsableExitRouters(), targets);
+				nodeChooser.filterAllowedExits(getUsableExitRouters()), targets);
 		return nodeChooser.chooseExitNode(routers);
+	}
+
+	/**
+	 * Those of the targets that some exit allowed by ExitNodes and
+	 * ExcludeExitNodes serves.  A circuit built for another could not carry
+	 * it, and would be built again and again.
+	 *
+	 * @since 3.6.1
+	 */
+	public List<ExitTarget> withPossibleExit(List<ExitTarget> targets) {
+		final List<ExitTarget> result = new ArrayList<ExitTarget>();
+		if(targets.isEmpty()) {
+			return result;
+		}
+		final List<Router> exits = nodeChooser.filterAllowedExits(getUsableExitRouters());
+		for(ExitTarget t: targets) {
+			for(Router r: exits) {
+				if(routerSupportsTarget(r, t)) {
+					result.add(t);
+					break;
+				}
+			}
+		}
+		return result;
 	}
 	
 	/**

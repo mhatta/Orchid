@@ -308,8 +308,19 @@ public class CircuitCreationTask implements Runnable {
             return;
         }
 
-        logger.debug("Building new circuit to handle "+ exitTargets.size() +" pending streams and predicted ports");
-        launchBuildTaskForTargets(exitTargets);
+        /*
+         * A port is predicted for an hour after a stream to it, though no
+         * exit may serve it: up to 3.6.0 a circuit that could not carry it
+         * was then built every second.
+         */
+        final List<ExitTarget> possible = pathChooser.withPossibleExit(exitTargets);
+        if(possible.isEmpty()) {
+            logger.debug("No exit can be used for the "+ exitTargets.size() +" pending streams and predicted ports");
+            return;
+        }
+
+        logger.debug("Building new circuit to handle "+ possible.size() +" pending streams and predicted ports");
+        launchBuildTaskForTargets(possible);
     }
 
     /*
