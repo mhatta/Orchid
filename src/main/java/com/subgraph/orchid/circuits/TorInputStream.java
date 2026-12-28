@@ -149,11 +149,16 @@ public class TorInputStream extends InputStream {
 		return readLength;
 	}
 
+	/*
+	 * off == b.length is allowed, with len == 0: InputStream#read(byte[],
+	 * int, int) then returns 0, and InputStream#readNBytes(int) asks for that
+	 * when the array is full.
+	 */
 	private void checkReadArguments(byte[] b, int off, int len) {
 		if(b == null) {
 			throw new NullPointerException();
 		}
-		if( (off < 0) || (off >= b.length) || (len < 0) ||
+		if( (off < 0) || (off > b.length) || (len < 0) ||
 				((off + len) > b.length) || ((off + len) < 0)) {
 			throw new IndexOutOfBoundsException();
 		}

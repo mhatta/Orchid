@@ -86,6 +86,34 @@ public class TorInputStreamTest {
 		assertEquals(4, inputStream.available());
 	}
 	
+	/** InputStream allows it, and its readNBytes(int), since Java 11, does it whenever the array is full. */
+	@Test(timeout=1000)
+	public void testReadOfNothing() throws IOException {
+		// Nothing has arrived: it must not wait either
+		assertEquals(0, inputStream.read(new byte[0]));
+		assertEquals(0, inputStream.read(new byte[3], 3, 0));
+		sendData(1, 2, 3);
+		final byte[] b = new byte[3];
+		assertEquals(3, inputStream.read(b, 0, 3));
+		assertEquals(0, inputStream.read(b, 3, 0));
+		assertArrayEquals(new byte[] {1, 2, 3}, b);
+	}
+
+	@Test
+	public void testReadOutsideTheArray() throws IOException {
+		sendData(1, 2, 3);
+		final int[][] outside = {{-1, 1}, {0, 4}, {3, 1}, {4, 0}, {0, -1}, {1, Integer.MAX_VALUE}};
+		for(int[] a : outside) {
+			try {
+				inputStream.read(new byte[3], a[0], a[1]);
+				fail(a[0] +", "+ a[1]);
+			} catch (IndexOutOfBoundsException e) {
+				// as it should be
+			}
+		}
+		assertEquals("nothing was taken", 3, inputStream.available());
+	}
+
 	@Test(timeout=100)
 	public void testRead() throws IOException {
 		sendData(1,2,3);
