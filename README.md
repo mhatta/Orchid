@@ -362,6 +362,14 @@ the Exit flag, as with Tor's ExitNodes.  When the exit asked for cannot be
 reached, the pauses between attempts grow to 10 seconds (since 3.6.1).
 `InternalAddresses` says which addresses Orchid treats as internal.
 
+When exits fail three times to reach a destination, the stream fails, as
+with Tor, and `OpenFailedException#getEndReason()` gives the reason of the
+last one (`RelayCell.REASON_*`; -1 if no exit gave any).  With the socket
+factory, the `OpenFailedException` is the cause of the `ConnectException`.
+A server that refuses connections is mostly MISC (1), not CONNECTREFUSED
+(3): tor's exits lose the error.  Before 3.6.1 Orchid tried again on MISC
+until the time was up, and gave no reason.
+
 Since 3.5.0 a literal `null` as third argument of
 `openExitStreamTo(host, port, null, timeout)` or `resolve(host, null, ...)`
 is ambiguous: write `(String) null`.

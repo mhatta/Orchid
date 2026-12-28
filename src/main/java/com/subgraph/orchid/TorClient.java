@@ -517,7 +517,8 @@ public class TorClient implements AutoCloseable {
      * Open a stream as {@link #openExitStreamTo(String, int, String)} does,
      * giving up after <code>timeoutMillis</code> (0: after 2 minutes, as
      * Tor's SocksTimeout).  A name that 3 exit relays cannot resolve fails
-     * at once.  Since 3.2.0 streams to onion services keep to the timeout
+     * at once; since 3.6.1 so does a destination that 3 cannot connect to
+     * (see {@link OpenFailedException#getEndReason()}).  Since 3.2.0 streams to onion services keep to the timeout
      * too.
      * See {@link CircuitManager#openExitStreamTo(String, int, String, long)}.
      *

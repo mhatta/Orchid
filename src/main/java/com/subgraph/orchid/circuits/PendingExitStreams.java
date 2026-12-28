@@ -18,11 +18,14 @@ public class PendingExitStreams {
 	private static final Logger logger = Logger.getInstance(PendingExitStreams.class);
 
 	/*
-	 * How many exit relays may fail to resolve a name before the stream is
-	 * given up (Tor: MAX_RESOLVE_FAILURES).  Before 3.1.1 a name that does
-	 * not exist was tried on exit after exit, without end.
+	 * How many times exit relays may fail to reach the destination before
+	 * the stream is given up (Tor: MAX_RESOLVE_FAILURES, which despite its
+	 * name is for connections too).  Before 3.1.1 a name that does not exist
+	 * was tried on exit after exit, without end.  Until 3.6.0 so was, up to
+	 * the deadline, a server that refuses connections, since tor's exits as
+	 * a rule say no more than MISC then: see countsAsExitFailure().
 	 */
-	static final int MAX_RESOLVE_FAILURES = 3;
+	static final int MAX_EXIT_FAILURES = 3;
 
 	/*
 	 * How long a stream may take to open when the caller gives no timeout,
@@ -73,7 +76,7 @@ public class PendingExitStreams {
 	 * Ask an exit for the addresses of <code>hostname</code> (RELAY_RESOLVE),
 	 * with the same retries and deadline as a stream: another exit after a
 	 * timeout or a transient failure of the exit's resolver, at most
-	 * MAX_RESOLVE_FAILURES of those.
+	 * MAX_EXIT_FAILURES of those.
 	 *
 	 * @throws OpenFailedException if the name does not exist, or no exit
 	 *         could resolve it.
@@ -137,8 +140,8 @@ public class PendingExitStreams {
 	/*
 	 * Wait for the request, and retry it (on another circuit) after a
 	 * timeout or a failure that another exit might not have, until the
-	 * deadline.  A name that the exit relays cannot resolve is given up
-	 * after MAX_RESOLVE_FAILURES of them.
+	 * deadline.  A destination that the exit relays cannot reach, or whose
+	 * name they cannot resolve, is given up after MAX_EXIT_FAILURES of them.
 	 */
 	private void handleRequest(StreamExitRequest request) throws InterruptedException, TimeoutException, OpenFailedException {
 		while(true) {
@@ -156,12 +159,15 @@ public class PendingExitStreams {
 			} catch (TimeoutException e) {
 				request.resetForRetry();
 			} catch (StreamConnectFailedException e) {
-				if(e.getReason() == RelayCell.REASON_RESOLVEFAILED
-						&& request.noteResolveFailure() >= MAX_RESOLVE_FAILURES) {
-					logger.info("Giving up opening a stream to "+ request +": "+ MAX_RESOLVE_FAILURES
-							+" exit relays could not resolve the name");
-					throw new OpenFailedException("The host name could not be resolved ("
-							+ MAX_RESOLVE_FAILURES +" exit relays tried)");
+				if(request.countsAsExitFailure(e.getReason())
+						&& request.noteExitFailure() >= MAX_EXIT_FAILURES) {
+					logger.info("Giving up opening a stream to "+ request +": exit relays failed "+ MAX_EXIT_FAILURES
+							+" times, the last with "+ StreamImpl.reasonName(e.getReason()));
+					if(e.getReason() == RelayCell.REASON_RESOLVEFAILED) {
+						throw new OpenFailedException("The host name could not be resolved ("
+								+ MAX_EXIT_FAILURES +" exit relays tried)", e.getReason());
+					}
+					throw new OpenFailedException(StreamExitRequest.EXIT_FAILURE_MESSAGE, e.getReason());
 				}
 				request.resetForRetry();
 			}

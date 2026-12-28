@@ -22,6 +22,7 @@ import org.junit.Test;
 import com.subgraph.orchid.OpenFailedException;
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Stream;
+import com.subgraph.orchid.StreamOptions;
 import com.subgraph.orchid.config.TorConfigImpl;
 
 /*
@@ -69,7 +70,7 @@ public class PendingExitStreamsTest {
     @Test
     public void aNameThatThreeExitsCannotResolveIsGivenUp() throws Exception {
         final Future<Stream> f = open("does-not-exist.invalid", 0);
-        for(int i = 0; i < PendingExitStreams.MAX_RESOLVE_FAILURES; i++) {
+        for(int i = 0; i < PendingExitStreams.MAX_EXIT_FAILURES; i++) {
             nextRequest().setStreamOpenFailure(RelayCell.REASON_RESOLVEFAILED);
         }
         final Throwable t = cause(f);
@@ -78,12 +79,54 @@ public class PendingExitStreamsTest {
         assertTrue(pending.getUnreservedPendingRequests().isEmpty());
     }
 
+    /* 3.6.1: tor's exits say MISC for a connection that was refused */
+    @Test
+    public void aServerThatThreeExitsCannotReachIsGivenUp() throws Exception {
+        final Future<Stream> f = open("example.com", 0);
+        nextRequest().setStreamOpenFailure(RelayCell.REASON_MISC);
+        nextRequest().setCompletedTimeout();
+        nextRequest().setStreamOpenFailure(RelayCell.REASON_NOROUTE);
+        nextRequest().setStreamOpenFailure(RelayCell.REASON_MISC);
+        final Throwable t = cause(f);
+        assertTrue(t.toString(), t instanceof OpenFailedException);
+        assertEquals("Failure at exit node", t.getMessage());
+        assertEquals(RelayCell.REASON_MISC, ((OpenFailedException) t).getEndReason());
+        assertTrue(pending.getUnreservedPendingRequests().isEmpty());
+    }
+
+    @Test
+    public void theExceptionHasTheReasonOfTheExit() throws Exception {
+        final Future<Stream> refused = open("example.com", 0);
+        nextRequest().setExitFailed(RelayCell.REASON_CONNECTREFUSED);
+        assertEquals(RelayCell.REASON_CONNECTREFUSED, ((OpenFailedException) cause(refused)).getEndReason());
+
+        final Future<Stream> noExit = open("example.com", 0);
+        nextRequest().setNoMatchingExit("none");
+        assertEquals(-1, ((OpenFailedException) cause(noExit)).getEndReason());
+    }
+
+    /* There is no other exit that could do better */
+    @Test
+    public void aPinnedExitIsNotAskedForEver() throws Exception {
+        final ExitConstraint pinned = ExitConstraint.of(StreamOptions.builder()
+                .exitFingerprint("0123456789ABCDEF0123456789ABCDEF01234567").build());
+        final Future<Stream> f = caller.submit(new Callable<Stream>() {
+            public Stream call() throws Exception {
+                return pending.openExitStream("example.com", 443, null, pinned, 0);
+            }
+        });
+        for(int i = 0; i < PendingExitStreams.MAX_EXIT_FAILURES; i++) {
+            nextRequest().setStreamOpenFailure(RelayCell.REASON_EXITPOLICY);
+        }
+        assertEquals(RelayCell.REASON_EXITPOLICY, ((OpenFailedException) cause(f)).getEndReason());
+    }
+
     @Test
     public void otherRetryableFailuresAreRetried() throws Exception {
         final Stream stream = EasyMock.createMock(Stream.class);
         EasyMock.replay(stream);
         final Future<Stream> f = open("example.com", 0);
-        // More than MAX_RESOLVE_FAILURES failures of another kind, then a resolve failure
+        // More than MAX_EXIT_FAILURES failures of another kind, then a resolve failure
         for(int i = 0; i < 5; i++) {
             nextRequest().setStreamOpenFailure(RelayCell.REASON_EXITPOLICY);
         }
@@ -137,8 +180,8 @@ public class PendingExitStreamsTest {
     @Test
     public void resolveFailuresAreCountedPerRequest() {
         final StreamExitRequest r = new StreamExitRequest(new Object(), "example.com", 443);
-        assertEquals(1, r.noteResolveFailure());
-        assertEquals(2, r.noteResolveFailure());
+        assertEquals(1, r.noteExitFailure());
+        assertEquals(2, r.noteExitFailure());
         assertNull(r.getIsolationKey());
     }
 

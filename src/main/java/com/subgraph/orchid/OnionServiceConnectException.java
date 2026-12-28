@@ -68,19 +68,17 @@ public class OnionServiceConnectException extends OpenFailedException {
 	}
 
 	private final Stage stage;
-	private final int endReason;
 
 	public OnionServiceConnectException(String message, Stage stage) {
 		this(message, stage, -1);
 	}
 
 	public OnionServiceConnectException(String message, Stage stage, int endReason) {
-		super(message);
+		super(message, endReason);
 		if(stage == null) {
 			throw new IllegalArgumentException("stage");
 		}
 		this.stage = stage;
-		this.endReason = endReason;
 	}
 
 	public Stage getStage() {
@@ -92,8 +90,9 @@ public class OnionServiceConnectException extends OpenFailedException {
 	 * (RelayCell.REASON_*), or {@link RelayCell#REASON_DESTROY} if the
 	 * circuit closed without one; -1 at the other stages.
 	 */
+	@Override
 	public int getEndReason() {
-		return endReason;
+		return super.getEndReason();
 	}
 
 	/**

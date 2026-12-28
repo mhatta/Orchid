@@ -231,7 +231,7 @@ public class ResolveTest {
 	@Test(timeout = 20000)
 	public void threeTransientFailuresAndItIsGivenUp() throws Exception {
 		final Future<ResolveAnswer> f = resolveByRequest("flaky.example");
-		for(int i = 0; i < PendingExitStreams.MAX_RESOLVE_FAILURES; i++) {
+		for(int i = 0; i < PendingExitStreams.MAX_EXIT_FAILURES; i++) {
 			nextRequest().setStreamOpenFailure(RelayCell.REASON_RESOLVEFAILED);
 		}
 		try {

@@ -3,6 +3,7 @@ package com.subgraph.orchid.circuits;
 import java.util.concurrent.TimeoutException;
 
 import com.subgraph.orchid.OpenFailedException;
+import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Stream;
 import com.subgraph.orchid.StreamConnectFailedException;
 import com.subgraph.orchid.data.IPv4Address;
@@ -14,6 +15,8 @@ public class StreamExitRequest implements ExitTarget {
 	
 	private enum CompletionStatus {NOT_COMPLETED, SUCCESS, TIMEOUT, STREAM_OPEN_FAILURE, EXIT_FAILURE, INTERRUPTED};
 	
+	static final String EXIT_FAILURE_MESSAGE = "Failure at exit node";
+
 	private final boolean isAddress;
 	private final IPv4Address address;
 	private final String hostname;
@@ -30,12 +33,14 @@ public class StreamExitRequest implements ExitTarget {
 	@GuardedBy("requestCompletionLock") private Stream stream;
 	@GuardedBy("requestCompletionLock") private ResolveAnswer resolved;
 	@GuardedBy("requestCompletionLock") private int streamOpenFailReason;
+	/* For OpenFailedException#getEndReason() */
+	@GuardedBy("requestCompletionLock") private int exitEndReason = -1;
 	@GuardedBy("requestCompletionLock") private boolean abandoned;
 	
 	@GuardedBy("this") private boolean isReserved;
 	@GuardedBy("this") private int retryCount;
 	@GuardedBy("this") private long specificTimeout;
-	@GuardedBy("this") private int resolveFailures;
+	@GuardedBy("this") private int exitFailures;
 	/* System.nanoTime() by which the stream must be open, or 0 for none */
 	private volatile long deadline;
 
@@ -167,9 +172,31 @@ public class StreamExitRequest implements ExitTarget {
 		return Math.max(1, Math.min(attempt, getRemainingTime()));
 	}
 
-	/* One more exit relay could not resolve the name; returns how many could not. */
-	synchronized int noteResolveFailure() {
-		return ++resolveFailures;
+	/* One more exit relay did not reach the destination; returns how often that was so. */
+	synchronized int noteExitFailure() {
+		return ++exitFailures;
+	}
+
+	/*
+	 * Whether a failure with this reason counts towards MAX_EXIT_FAILURES.
+	 * As in Tor (connection_ap_process_end_not_open()), those that may be
+	 * the destination's; the others are the exit's, and the next one can do
+	 * better.  With the exit pinned there is no next one: all that it says
+	 * itself count.
+	 */
+	boolean countsAsExitFailure(int reason) {
+		switch(reason) {
+		case RelayCell.REASON_RESOLVEFAILED:
+		case RelayCell.REASON_MISC:
+		case RelayCell.REASON_NOROUTE:
+			return true;
+		case RelayCell.REASON_EXITPOLICY:
+		case RelayCell.REASON_HIBERNATING:
+		case RelayCell.REASON_RESOURCELIMIT:
+			return exitConstraint != null && exitConstraint.isPinned();
+		default:
+			return false;
+		}
 	}
 
 	void setCompletedTimeout() {
@@ -179,7 +206,13 @@ public class StreamExitRequest implements ExitTarget {
 	}
 	
 	void setExitFailed() {
+		setExitFailed(-1);
+	}
+
+	/* With the reason of the exit's RELAY_END */
+	void setExitFailed(int endReason) {
 		synchronized (requestCompletionLock) {
+			exitEndReason = endReason;
 			newStatus(CompletionStatus.EXIT_FAILURE);
 		}
 	}
@@ -235,7 +268,7 @@ public class StreamExitRequest implements ExitTarget {
 			case NOT_COMPLETED:
 				throw new IllegalStateException("Request not completed");
 			case EXIT_FAILURE:
-				throw new OpenFailedException(exitFailureMessage != null ? exitFailureMessage : "Failure at exit node");
+				throw new OpenFailedException(exitFailureMessage != null ? exitFailureMessage : EXIT_FAILURE_MESSAGE, exitEndReason);
 			case TIMEOUT:
 				throw new TimeoutException();
 			case STREAM_OPEN_FAILURE:

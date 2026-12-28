@@ -34,7 +34,7 @@ public class OpenExitStreamTask implements Runnable {
             exitRequest.setCompletedTimeout();
         } catch (StreamConnectFailedException e) {
             if(!e.isReasonRetryable()) {
-                exitRequest.setExitFailed();
+                exitRequest.setExitFailed(e.getReason());
                 circuit.recordFailedExitTarget(exitRequest);
             } else {
                 circuit.markForClose();
