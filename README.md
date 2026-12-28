@@ -358,8 +358,9 @@ names the exit that answered, and with `reportInternalAnswers()`
 `getInternalAddresses()` gives the internal addresses it would otherwise
 drop.  A request whose exit no relay can be fails at once, rather than
 leaving from another exit.  A relay pinned by fingerprint need not have
-the Exit flag, as with Tor's ExitNodes.  `InternalAddresses` says which
-addresses Orchid treats as internal.
+the Exit flag, as with Tor's ExitNodes.  When the exit asked for cannot be
+reached, the pauses between attempts grow to 10 seconds (since 3.6.1).
+`InternalAddresses` says which addresses Orchid treats as internal.
 
 Since 3.5.0 a literal `null` as third argument of
 `openExitStreamTo(host, port, null, timeout)` or `resolve(host, null, ...)`

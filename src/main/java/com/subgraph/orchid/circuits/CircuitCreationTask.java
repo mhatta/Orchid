@@ -43,6 +43,7 @@ public class CircuitCreationTask implements Runnable {
     private int notEnoughDirectoryInformationWarningCounter = 0;
 
     private final CircuitPredictor predictor;
+    private final ExitBuildBackoff exitBuildBackoff = new ExitBuildBackoff();
 
     private final AtomicLong lastNewCircuit;
 
@@ -328,9 +329,16 @@ public class CircuitCreationTask implements Runnable {
      * of their own, one per constraint, to an exit the constraint accepts.
      * When no relay can be such an exit, they fail at once: retrying could
      * not help, and leaving from another exit would defeat the purpose.
+     *
+     * A build that fails is followed by another, at once at first and then
+     * after a pause (3.6.1, see ExitBuildBackoff).  Whoever ends the pause
+     * is run(), every second.
      */
     private void buildCircuitForConstrainedTargets(final ExitConstraint constraint, List<ExitTarget> targets) {
         if(!directory.haveMinimumRouterInfo() || circuitManager.getPendingCircuitCount() >= MAX_PENDING_CIRCUITS) {
+            return;
+        }
+        if(!exitBuildBackoff.mayBuild(constraint)) {
             return;
         }
         final Router exitRouter = pathChooser.chooseExitNodeForConstraint(targets, new java.util.function.Predicate<Router>() {
@@ -348,8 +356,44 @@ public class CircuitCreationTask implements Runnable {
         }
         logger.debug("Building new circuit to a constrained exit for "+ targets.size() +" pending streams");
         final Circuit circuit = circuitManager.createNewExitCircuit(exitRouter);
-        final CircuitCreationRequest request = new CircuitCreationRequest(pathChooser, circuit, buildHandler, false);
+        final CircuitCreationRequest request = new CircuitCreationRequest(pathChooser, circuit, createConstrainedBuildHandler(constraint), false);
         launch(new CircuitBuildTask(request, connectionCache, initializationTracker));
+    }
+
+    /*
+     * As buildHandler, which it calls last: that one may build the next
+     * circuit at once.  A connection to the guard that fails is not counted;
+     * the guard is, by the path chooser.
+     */
+    private CircuitBuildHandler createConstrainedBuildHandler(final ExitConstraint constraint) {
+        return new CircuitBuildHandler() {
+            @Override
+            public void circuitBuildCompleted(Circuit circuit) {
+                exitBuildBackoff.noteSuccess(constraint);
+                buildHandler.circuitBuildCompleted(circuit);
+            }
+
+            @Override
+            public void circuitBuildFailed(String reason) {
+                exitBuildBackoff.noteFailure(constraint);
+                buildHandler.circuitBuildFailed(reason);
+            }
+
+            @Override
+            public void connectionCompleted(Connection connection) {
+                buildHandler.connectionCompleted(connection);
+            }
+
+            @Override
+            public void connectionFailed(String reason) {
+                buildHandler.connectionFailed(reason);
+            }
+
+            @Override
+            public void nodeAdded(CircuitNode node) {
+                buildHandler.nodeAdded(node);
+            }
+        };
     }
 
     private void launchBuildTaskForTargets(List<ExitTarget> exitTargets) {
