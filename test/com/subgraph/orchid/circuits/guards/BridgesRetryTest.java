@@ -77,4 +77,44 @@ public class BridgesRetryTest {
 		assertNull(bridges.chooseRandomBridge(Collections.<Router>emptySet()));
 		assertTrue(System.currentTimeMillis() - start >= 300);
 	}
+
+	/* One bridge works, the other is away at first: it was never asked again (3.6.1) */
+	@Test(timeout = 30000)
+	public void testABridgeThatWasAwayIsAskedAgain() throws Exception {
+		final com.subgraph.orchid.crypto.TorPublicKey key = com.subgraph.orchid.crypto.TorPrivateKey.generateNewKeypair().getPublicKey();
+		final com.subgraph.orchid.crypto.TorPublicKey lateKey = com.subgraph.orchid.crypto.TorPrivateKey.generateNewKeypair().getPublicKey();
+		final AtomicInteger lateDownloads = new AtomicInteger();
+		final DirectoryDownloader downloader = (DirectoryDownloader) Proxy.newProxyInstance(
+				DirectoryDownloader.class.getClassLoader(), new Class<?>[] { DirectoryDownloader.class },
+				new InvocationHandler() {
+					public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+						if(!method.getName().equals("downloadBridgeDescriptor")) {
+							return null;
+						}
+						final boolean late = lateKey.getFingerprint().equals(((Router) args[0]).getIdentityHash());
+						if(late && lateDownloads.incrementAndGet() < 3) {
+							throw new DirectoryRequestFailedException("unreachable");
+						}
+						final com.subgraph.orchid.RouterDescriptor d = org.easymock.EasyMock.createNiceMock(com.subgraph.orchid.RouterDescriptor.class);
+						org.easymock.EasyMock.expect(d.getIdentityKey()).andStubReturn(late ? lateKey : key);
+						org.easymock.EasyMock.replay(d);
+						return d;
+					}
+				});
+		final TorConfigImpl config = new TorConfigImpl();
+		config.setUseBridges(true);
+		config.addBridge("192.0.2.1:443 "+ key.getFingerprint());
+		config.addBridge("192.0.2.2:443 "+ lateKey.getFingerprint());
+		final Bridges bridges = new Bridges(config, downloader);
+		bridges.setFirstRetryDelay(100);
+		final Router first = bridges.chooseRandomBridge(Collections.<Router>emptySet());
+		assertEquals(key.getFingerprint(), first.getIdentityHash());
+		Router other = null;
+		for(int i = 0; i < 200 && other == null; i++) {
+			Thread.sleep(20);
+			other = bridges.chooseRandomBridge(Collections.singleton(first));
+		}
+		assertEquals(lateKey.getFingerprint(), other.getIdentityHash());
+		assertEquals("with pauses in between", 3, lateDownloads.get());
+	}
 }

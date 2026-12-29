@@ -28,13 +28,20 @@ public class Bridges {
 
         private final BridgeRouterImpl target;
 
-        DescriptorDownloader(BridgeRouterImpl target) {
+        /* One that failed before, while others work */
+        private final boolean isRetry;
+
+        DescriptorDownloader(BridgeRouterImpl target, boolean isRetry) {
             this.target = target;
+            this.isRetry = isRetry;
         }
 
         public void run() {
             try {
                 downloadDescriptor();
+            } catch (RuntimeException e) {
+                logger.warn("Failed to download descriptor for bridge: "+ e, e);
+                failed();
             } finally {
                 decrementOutstandingTasks();
             }
@@ -59,7 +66,19 @@ public class Bridges {
                     }
                 }
             } catch (DirectoryRequestFailedException e) {
-                logger.warn("Failed to download descriptor for bridge: "+ e.getMessage());
+                final String message = "Failed to download descriptor for bridge: "+ e.getMessage();
+                if(isRetry) {
+                    logger.info(message);
+                } else {
+                    logger.warn(message);
+                }
+                failed();
+            }
+        }
+
+        private void failed() {
+            synchronized(lock) {
+                missing.add(target);
             }
         }
 
@@ -102,11 +121,47 @@ public class Bridges {
     private long retryDelay = FIRST_RETRY_MS;
     private long nextRetryAt;
 
+    /*
+     * The bridges that gave no descriptor while another one did.  They were
+     * never asked again: a bridge that was away at the start stayed unused,
+     * and when the only one that worked went away there was no other
+     * (3.6.1).  Now they are asked in the background, after pauses that
+     * double from FIRST_MISSING_MS to MAX_MISSING_MS.  Guarded by lock.
+     */
+    static final long FIRST_MISSING_MS = 30 * 1000;
+    static final long MAX_MISSING_MS = 30 * 60 * 1000;
+    private final List<BridgeRouterImpl> missing = new ArrayList<BridgeRouterImpl>();
+    private long missingDelay = FIRST_MISSING_MS;
+    private long nextMissingAt;
+
+    /* With lock held, whenever a bridge is chosen */
+    private void retryMissing() {
+        if(missing.isEmpty() || bridgeRouters.isEmpty() || outstandingDownloadTasks.get() > 0) {
+            return;
+        }
+        final long now = System.currentTimeMillis();
+        if(nextMissingAt == 0) {
+            nextMissingAt = now + missingDelay;
+        }
+        if(now < nextMissingAt) {
+            return;
+        }
+        nextMissingAt = 0;
+        missingDelay = Math.min(missingDelay * 2, MAX_MISSING_MS);
+        final List<Runnable> tasks = new ArrayList<Runnable>();
+        for(BridgeRouterImpl b: missing) {
+            tasks.add(new DescriptorDownloader(b, true));
+        }
+        missing.clear();
+        start(tasks);
+    }
+
     /* For tests: a shorter first delay */
     void setFirstRetryDelay(long ms) {
         synchronized(lock) {
             firstRetryMs = ms;
             retryDelay = ms;
+            missingDelay = ms;
         }
     }
 
@@ -131,6 +186,7 @@ public class Bridges {
                     initializeBridges();
             }
             awaitRound(excluded);
+            retryMissing();
             if(hasCandidates(excluded) || !bridgeRouters.isEmpty()) {
                 // A bridge, or null if the caller excluded all there are
                 return pick(excluded);
@@ -258,7 +314,7 @@ public class Bridges {
             if(line.getFingerprint() == null) {
                 withoutFingerprint++;
             }
-            tasks.add(new DescriptorDownloader(createBridgeFromLine(line)));
+            tasks.add(new DescriptorDownloader(createBridgeFromLine(line), false));
         }
         if(unusable > 0 && tasks.isEmpty()) {
             logger.warn("None of the "+ unusable +" bridge lines can be used: Orchid cannot connect until usable bridges are configured");
@@ -273,6 +329,7 @@ public class Bridges {
     }
 	
     private void startAllDownloadTasks() {
+        missing.clear();
         final List<Runnable> tasks = createDownloadTasks();
         if(tasks.isEmpty()) {
             /* Nothing to wait for: chooseRandomBridge() says there is no usable bridge, rather than waiting for ever */
@@ -280,6 +337,10 @@ public class Bridges {
             lock.notifyAll();
             return;
         }
+        start(tasks);
+    }
+
+    private void start(List<Runnable> tasks) {
         outstandingDownloadTasks.set(tasks.size());
         for(Runnable r: tasks) {
             final Thread thread = new Thread(r, "Orchid bridge descriptor");
