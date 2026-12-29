@@ -635,7 +635,7 @@ public class SSLEngineManager {
             try {
                 flush();
             } catch (SocketException e) {
-                e.printStackTrace();
+                logger.debug("Could not send the last TLS records: "+ e);
             }
         } else {
             flush();

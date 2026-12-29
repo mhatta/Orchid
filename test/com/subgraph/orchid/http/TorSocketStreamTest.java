@@ -31,4 +31,14 @@ public class TorSocketStreamTest {
 		assertEquals(443, stream("https://example.com/a").getPort(443));
 		assertEquals(8443, stream("https://example.com:8443/a").getPort(443));
 	}
+
+	/* Decoded, "%0d%0a" ends the request line: whoever chooses part of the URL could add headers (3.6.1) */
+	@Test
+	public void testTheRequestLineIsNotDecoded() {
+		final TorSocketStream s = stream("http://example.com/a%0d%0aX-Evil:%20b?c=%0d%0ad&e=f%26g h");
+		assertEquals("/a%0d%0aX-Evil:%20b", s.getPath());
+		assertEquals("?c=%0d%0ad&e=f%26g+h", s.getQuery());
+		assertEquals("/", stream("http://example.com").getPath());
+		assertEquals("", stream("http://example.com").getQuery());
+	}
 }

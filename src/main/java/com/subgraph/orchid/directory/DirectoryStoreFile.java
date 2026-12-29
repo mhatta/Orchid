@@ -27,6 +27,7 @@ public class DirectoryStoreFile {
     private RandomAccessFile openFile;
 
     private boolean openFileFailed;
+    private boolean oldTempFilesRemoved;
     private boolean directoryCreationFailed;
 
     DirectoryStoreFile(TorConfig config, String cacheFilename) {
@@ -166,21 +167,51 @@ public class DirectoryStoreFile {
     private void installTempFile(File tempFile) {
         close();
         final File target = getFile();
-        if(target.exists() && !target.delete()) {
-            logger.warn("Failed to delete file "+ target);
-        }
+        /*
+         * Over the old file in one step, where the system can: deleting it
+         * first left a moment without either, and a process that was killed
+         * just then lost its guards with the state file (3.6.1).  Windows
+         * does not rename over a file.
+         */
         if(!tempFile.renameTo(target)) {
-            logger.warn("Failed to rename temp file "+ tempFile +" to "+ target);
+            if(target.exists() && !target.delete()) {
+                logger.warn("Failed to delete file "+ target);
+            }
+            if(!tempFile.renameTo(target)) {
+                logger.warn("Failed to rename temp file "+ tempFile +" to "+ target);
+            }
         }
         tempFile.delete();
         ensureOpened();
     }
 
+    /*
+     * Not with File#deleteOnExit(), which keeps every name in memory for as
+     * long as the process runs, and does nothing if it is killed.
+     */
     private File createTempFile() {
+        if(!oldTempFilesRemoved) {
+            oldTempFilesRemoved = true;
+            removeOldTempFiles();
+        }
         final long n = random.nextLong();
-        final File f = new File(config.getDataDirectory(), cacheFilename + Long.toString(n));
-        f.deleteOnExit();
-        return f;
+        return new File(config.getDataDirectory(), cacheFilename + Long.toString(n));
+    }
+
+    /* Those that a killed process left.  A day old, not to take another's away. */
+    private void removeOldTempFiles() {
+        final File[] files = config.getDataDirectory().listFiles();
+        if(files == null) {
+            return;
+        }
+        final long before = System.currentTimeMillis() - 24 * 60 * 60 * 1000L;
+        for(File f: files) {
+            final String name = f.getName();
+            if(name.startsWith(cacheFilename) && name.substring(cacheFilename.length()).matches("[0-9]{5,19}")
+                    && f.lastModified() < before) {
+                f.delete();
+            }
+        }
     }
 
     private void writeDocumentsToChannel(FileChannel channel, List<? extends Document> documents) throws IOException {

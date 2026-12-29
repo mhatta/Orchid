@@ -118,9 +118,13 @@ public abstract class TorSocketStream extends InputStream {
         }
     }
     
+    /*
+     * The path and the query as they stand in the URL.  Decoded, a "%0d%0a"
+     * in them would be a line break in the request, and a "%20" a space.
+     */
     protected String getPath(){
         try{
-            String path = new URI(url.replace(" ", "%20")).getPath();
+            String path = new URI(url.replace(" ", "%20")).getRawPath();
             if(path.isEmpty()){
                 return "/";
             } else{
@@ -164,7 +168,7 @@ public abstract class TorSocketStream extends InputStream {
     
     protected String getQuery(){
         try{
-            String query = new URI(url.replace(" ", "+")).getQuery();
+            String query = new URI(url.replace(" ", "+")).getRawQuery();
             if(query.isEmpty()){
                 return "";
             } else {
