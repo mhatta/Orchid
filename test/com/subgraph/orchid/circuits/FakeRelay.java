@@ -385,10 +385,16 @@ class FakeRelay implements Connection {
 	 * Runs on the relay's thread or, before the circuit is used, on the
 	 * test thread.
 	 */
+	/* If not negative, the length that the next cells claim to have */
+	volatile int claimedLength = -1;
+
 	synchronized void sendBackward(int index, int relayCommand, int streamId, byte[] data) {
 		final RelayCellImpl cell = new RelayCellImpl(null, circuitId, streamId, relayCommand);
 		cell.putByteArray(data);
 		cell.setLength();
+		if(claimedLength >= 0) {
+			cell.putShortAt(RelayCell.LENGTH_OFFSET, claimedLength);
+		}
 		final Hop origin = hops.get(index);
 		final byte[] tag;
 		if(origin.cgo) {

@@ -133,14 +133,19 @@ public class RelayCellImpl extends CellImpl implements RelayCell {
 
 	public String commandToString() {
 		if(relayCommand == RELAY_TRUNCATED) {
-			final int code = getByteAt(HEADER_SIZE);
+			final int code = reasonByte(ERROR_NONE);
 			return commandToDescription(relayCommand) + " ("+ CellImpl.errorToDescription(code) +")";
 		} else if(relayCommand == RELAY_END) {
-			final int code = getByteAt(HEADER_SIZE);
+			final int code = reasonByte(REASON_MISC);
 			return commandToDescription(relayCommand) +" ("+ reasonToDescription(code) +")";
 		}
 		else
 			return commandToDescription(relayCommand);
+	}
+
+	/* The first byte of the payload, which may be empty in a received cell */
+	private int reasonByte(int ifNone) {
+		return (cellBuffer.limit() > HEADER_SIZE) ? getByteAt(HEADER_SIZE) : ifNone;
 	}
 
 	public static String reasonToDescription(int reasonCode) {

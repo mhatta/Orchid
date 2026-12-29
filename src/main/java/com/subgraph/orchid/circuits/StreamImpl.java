@@ -161,10 +161,11 @@ public class StreamImpl implements Stream, DashboardRenderable {
         }
         if(cell.getRelayCommand() == RelayCell.RELAY_END) {
             synchronized(waitConnectLock) {
-                relayEndReason = cell.getByte();
+                // No reason given: MISC, as in Tor
+                relayEndReason = (cell.cellBytesRemaining() > 0) ? cell.getByte() : RelayCell.REASON_MISC;
                 logEnd(relayEndReason, relayConnectedReceived);
                 relayEndReceived = true;
-                inputStream.addEndCell(cell);
+                inputStream.addEndCell();
                 waitConnectLock.notifyAll();
             }
             synchronized(windowLock) {
@@ -410,6 +411,15 @@ public class StreamImpl implements Stream, DashboardRenderable {
      */
     void inputDrained(int nRead, int unread) {
         if(!flowControl) {
+            /*
+             * The SENDMEs that considerSendingSendme() held back while too
+             * much was unread.  They were only thought of when a cell came:
+             * a reader that paused until the whole window had arrived then
+             * waited for ever, as the exit did for a SENDME (3.6.1).
+             */
+            if(nRead > 0) {
+                considerSendingSendme();
+            }
             return;
         }
         noteUnread(unread);
@@ -470,15 +480,12 @@ public class StreamImpl implements Stream, DashboardRenderable {
 
     private void considerSendingSendme() {
         synchronized(windowLock) {
-            if(deliverWindow > (STREAMWINDOW_START - STREAMWINDOW_INCREMENT)){
-                return;
+            while(!isClosed && !inputStream.isEndReceived() && deliverWindow <= (STREAMWINDOW_START - STREAMWINDOW_INCREMENT)
+                    && inputStream.unflushedCellCount() < STREAMWINDOW_MAX_UNFLUSHED) {
+                final RelayCell sendme = circuit.createRelayCell(RelayCell.RELAY_SENDME, streamId, targetNode);
+                circuit.sendRelayCell(sendme);
+                deliverWindow += STREAMWINDOW_INCREMENT;
             }
-            if(inputStream.unflushedCellCount() >= STREAMWINDOW_MAX_UNFLUSHED){
-                return;
-            }
-            final RelayCell sendme = circuit.createRelayCell(RelayCell.RELAY_SENDME, streamId, targetNode);
-            circuit.sendRelayCell(sendme);
-            deliverWindow += STREAMWINDOW_INCREMENT;
         }
     }
 

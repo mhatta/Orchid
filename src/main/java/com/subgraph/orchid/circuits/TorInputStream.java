@@ -3,29 +3,67 @@ package com.subgraph.orchid.circuits;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.util.LinkedList;
-import java.util.Queue;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 import com.subgraph.orchid.RelayCell;
 import com.subgraph.orchid.Stream;
-import com.subgraph.orchid.circuits.cells.RelayCellImpl;
 import com.subgraph.orchid.misc.GuardedBy;
 import com.subgraph.orchid.misc.ThreadSafe;
 
 @ThreadSafe
 public class TorInputStream extends InputStream {
 
-	private final static RelayCell CLOSE_SENTINEL = new RelayCellImpl(null, 0, 0, 0);
 	private final static ByteBuffer EMPTY_BUFFER  = ByteBuffer.allocate(0);
+
+	/*
+	 * The data of cells with at most half a cell of it is copied together
+	 * into buffers of this size.  The limits on what may lie unread count
+	 * the bytes of data, but a cell takes more than 500 bytes of memory
+	 * however few it carries: an exit that sent one byte in each could fill
+	 * the memory hundreds of times faster than the limits say (3.6.1).
+	 */
+	private final static int SMALL_BUFFER_SIZE = 512;
+	private final static int SMALL_DATA = SMALL_BUFFER_SIZE / 2;
+
+	/* Data on the queue; a small one has room for more after its end */
+	private static final class Chunk {
+		final ByteBuffer data;
+		final boolean isSmall;
+		int cells = 1;
+
+		Chunk(ByteBuffer data, boolean isSmall) {
+			this.data = data;
+			this.isSmall = isSmall;
+		}
+
+		boolean append(ByteBuffer more) {
+			final int end = data.limit();
+			if(!isSmall || data.capacity() - end < more.remaining()) {
+				return false;
+			}
+			final int length = more.remaining();
+			more.get(data.array(), end, length);
+			data.limit(end + length);
+			cells++;
+			return true;
+		}
+	}
 	
 	private final Stream stream;
 	
 	private final Object lock = new Object();
 	
-	/** Queue of RelayCells that have been received on this stream */
-	@GuardedBy("lock") private final Queue<RelayCell> incomingCells;
+	/** Data received on this stream, in order */
+	@GuardedBy("lock") private final Deque<Chunk> incomingData;
+
+	/** Number of cells whose data is in incomingData */
+	@GuardedBy("lock") private int queuedCells;
+
+	/** A RELAY_END cell was received: the stream ends after incomingData */
+	@GuardedBy("lock") private boolean endReceived;
 	
-	/** Number of unread data bytes in current buffer and in RELAY_DATA cells on queue */
+	/** Number of unread data bytes in current buffer and on the queue */
 	@GuardedBy("lock") private int availableBytes;
 	
 	/** Total number of data bytes received in RELAY_DATA cells on this stream */
@@ -34,7 +72,7 @@ public class TorInputStream extends InputStream {
 	/** Bytes of data from the RELAY_DATA cell currently being consumed */
 	@GuardedBy("lock") private ByteBuffer currentBuffer;
 	
-	/** Set when a RELAY_END cell is received */
+	/** Set when everything before the RELAY_END cell has been read */
 	@GuardedBy("lock") private boolean isEOF;
 	
 	/** Set when close() is called on this stream */
@@ -57,7 +95,7 @@ public class TorInputStream extends InputStream {
 	
 	TorInputStream(Stream stream) {
 		this.stream = stream;
-		this.incomingCells = new LinkedList<RelayCell>();
+		this.incomingData = new ArrayDeque<Chunk>();
 		this.currentBuffer = EMPTY_BUFFER;
 	}
 
@@ -181,33 +219,50 @@ public class TorInputStream extends InputStream {
 			 * than when the stream object goes, and say so to whoever asks
 			 * how much is unread (the receive budget).
 			 */
-			incomingCells.clear();
+			incomingData.clear();
+			queuedCells = 0;
 			currentBuffer = EMPTY_BUFFER;
 			availableBytes = 0;
-			incomingCells.add(CLOSE_SENTINEL);
 			lock.notifyAll();
 		}
 		stream.close();
 	}
 
-	void addEndCell(RelayCell cell) {
+	void addEndCell() {
 		synchronized (lock) {
 			if(isClosed) {
 				return;
 			}
-			incomingCells.add(cell);
+			endReceived = true;
 			lock.notifyAll();
 		}
 	}
 
+	/* The data of a RELAY_DATA cell */
 	void addInputCell(RelayCell cell) {
 		synchronized (lock) {
-			if(isClosed) {
+			if(isClosed || endReceived) {
 				return;
 			}
-			incomingCells.add(cell);
-			bytesReceived += cell.cellBytesRemaining();
-			availableBytes += cell.cellBytesRemaining();
+			final ByteBuffer data = cell.getPayloadBuffer();
+			final int length = data.remaining();
+			if(length == 0) {
+				return;
+			}
+			if(length > SMALL_DATA) {
+				incomingData.add(new Chunk(data, false));
+			} else {
+				final Chunk last = incomingData.peekLast();
+				if(last == null || !last.append(data)) {
+					final ByteBuffer buffer = ByteBuffer.allocate(SMALL_BUFFER_SIZE);
+					buffer.put(data);
+					buffer.flip();
+					incomingData.add(new Chunk(buffer, true));
+				}
+			}
+			queuedCells++;
+			bytesReceived += length;
+			availableBytes += length;
 			lock.notifyAll();
 		}
 	}
@@ -225,39 +280,26 @@ public class TorInputStream extends InputStream {
 
 	@GuardedBy("lock")
 	private void fillBuffer() throws IOException {
-		while(true) {
-			processIncomingCell(getNextCell());
-			if(isEOF || currentBuffer.hasRemaining()) {
-				return;
-			}
+		waitForData();
+		if(isClosed) {
+			throw new IOException("Input stream closed");
+		}
+		final Chunk next = incomingData.poll();
+		if(next != null) {
+			currentBuffer = next.data;
+			queuedCells -= next.cells;
+		} else {
+			currentBuffer = EMPTY_BUFFER;
+			isEOF = true;
 		}
 	}
 
 	@GuardedBy("lock")
-	private void processIncomingCell(RelayCell nextCell) throws IOException {
-		if(isClosed || nextCell == CLOSE_SENTINEL) {
-			throw new IOException("Input stream closed");
-		}
-		
-		switch(nextCell.getRelayCommand()) {
-		case RelayCell.RELAY_DATA:
-			currentBuffer = nextCell.getPayloadBuffer();
-			break;
-		case RelayCell.RELAY_END:
-			currentBuffer = EMPTY_BUFFER;
-			isEOF = true;
-			break;
-		default:
-			throw new IOException("Unexpected RelayCell command type in TorInputStream queue: "+ nextCell.getRelayCommand());
-		}
-	}
-	
-	@GuardedBy("lock")
-	private RelayCell getNextCell() throws IOException {
+	private void waitForData() throws IOException {
 		try {
 			final int timeout = readTimeoutMillis;
 			final long deadline = (timeout > 0) ? System.nanoTime() + timeout * 1000000L : 0;
-			while(incomingCells.isEmpty()) {
+			while(incomingData.isEmpty() && !endReceived && !isClosed) {
 				if(timeout <= 0) {
 					lock.wait();
 				} else {
@@ -268,16 +310,28 @@ public class TorInputStream extends InputStream {
 					lock.wait(Math.max(1, left / 1000000L));
 				}
 			}
-			return incomingCells.remove();
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			throw new IOException("Read interrupted");
 		}
 	}
 	
+	boolean isEndReceived() {
+		synchronized (lock) {
+			return endReceived;
+		}
+	}
+
 	int unflushedCellCount() {
 		synchronized (lock) {
-			return incomingCells.size();
+			return queuedCells;
+		}
+	}
+
+	/* For tests */
+	int bufferCount() {
+		synchronized (lock) {
+			return incomingData.size();
 		}
 	}
 

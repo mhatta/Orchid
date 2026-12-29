@@ -56,13 +56,6 @@ public class TorInputStreamTest {
 		assertEquals("nothing is left to read, nor to count against the receive budget", 0, inputStream.available());
 	}
 
-	private static RelayCell createEndCell() {
-		final RelayCell cell = createMock("endCell", RelayCell.class);
-		expect(cell.getRelayCommand()).andReturn(RelayCell.RELAY_END);
-		replay(cell);
-		return cell;
-	}
-	
 	private void sendData(int... data) {
 		byte[] bytes = new byte[data.length];
 		for(int i = 0; i < data.length; i++) {
@@ -72,7 +65,7 @@ public class TorInputStreamTest {
 	}
 	
 	private void sendEnd() {
-		inputStream.addEndCell(createEndCell());
+		inputStream.addEndCell();
 	}
 	
 	@Test
@@ -216,5 +209,45 @@ public class TorInputStreamTest {
 		testOOB("off >= b.length must throw OOB", 16, 16, 10);
 		testOOB("(off + len) > b.length must throw OOB", 16, 8, 9);
 		testOOB("(off + len) < 0 must throw OOB", 16, Integer.MAX_VALUE, 10);
+	}
+
+	/*
+	 * A cell takes its 514 bytes of memory however little data it has, and
+	 * the limits on unread data count the data: cells with one byte each
+	 * could fill the memory.  They share buffers now (3.6.1).
+	 */
+	@Test
+	public void testSmallCellsShareABuffer() throws IOException {
+		final java.io.ByteArrayOutputStream expected = new java.io.ByteArrayOutputStream();
+		final java.util.Random random = new java.util.Random(1);
+		for(int i = 0; i < 20000; i++) {
+			final byte[] data = new byte[(i % 1000 == 999) ? 498 : i % 2];
+			random.nextBytes(data);
+			expected.write(data);
+			inputStream.addInputCell(createDataCell(data));
+		}
+		inputStream.addEndCell();
+		assertEquals(expected.size(), inputStream.available());
+		assertTrue(inputStream.bufferCount() +" buffers", inputStream.bufferCount() <= 60);
+		final byte[] read = new byte[expected.size()];
+		int n = 0;
+		while(n < read.length) {
+			n += inputStream.read(read, n, Math.min(700, read.length - n));
+		}
+		assertArrayEquals(expected.toByteArray(), read);
+		assertEquals(-1, inputStream.read());
+	}
+
+	/* What is added to a buffer while it is read must not be lost */
+	@Test
+	public void testReadingBetweenSmallCells() throws IOException {
+		sendData(1, 2);
+		assertEquals(1, inputStream.read());
+		sendData(3);
+		sendData(4, 5);
+		for(int i = 2; i <= 5; i++) {
+			assertEquals(i, inputStream.read());
+		}
+		assertEquals(0, inputStream.available());
 	}
 }

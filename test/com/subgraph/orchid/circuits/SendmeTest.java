@@ -260,7 +260,7 @@ public class SendmeTest {
 		readFully(stream.getInputStream(), new byte[120]);
 		relay.sendBackward(EXIT, RelayCell.RELAY_DATA, id, new byte[] { 1 });
 		relay.drain();
-		assertEquals(1, streamSendmes(relay, EXIT, id));
+		assertEquals(2, streamSendmes(relay, EXIT, id));
 	}
 
 	@Test(timeout = 20000)

@@ -338,10 +338,26 @@ public class CircuitIO implements DashboardRenderable {
             return;
         }
         circuit.getStatus().updateDirtyTimestamp();
-        final RelayCell relayCell = decryptRelayCell(cell);
-        if(relayCell == null) {
-            return;
+        try {
+            final RelayCell relayCell = decryptRelayCell(cell);
+            if(relayCell != null) {
+                dispatchRelayCell(relayCell);
+            }
+        } catch (RuntimeException e) {
+            /*
+             * A cell that cannot be read (its length beyond its end, a field
+             * missing).  Any relay of the circuit can send one, the exit and
+             * an onion service too, so it ends this circuit only: the
+             * exception used to reach the connection to the guard, which
+             * was closed with all the circuits on it (3.6.1).
+             */
+            logger.warn("Closing circuit "+ circuit +": error processing a relay cell: "+ e, e);
+            sendDestroyCell(Cell.ERROR_PROTOCOL);
+            destroyCircuit("protocol error: "+ e);
         }
+    }
+
+    private void dispatchRelayCell(RelayCell relayCell) {
         logRelayCell("Dispatching: ", relayCell);
         switch(relayCell.getRelayCommand()) {
         case RelayCell.RELAY_TRUNCATED:
@@ -759,7 +775,9 @@ public class CircuitIO implements DashboardRenderable {
     }
 
     private void logRelayCell(String message, RelayCell cell) {
-        logger.debug(message + cell);
+        if(logger.isDebugEnabled()) {
+            logger.debug(message + cell);
+        }
     }
 
     void sendCell(Cell cell) {

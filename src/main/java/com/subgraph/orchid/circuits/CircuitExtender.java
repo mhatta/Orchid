@@ -263,7 +263,7 @@ public class CircuitExtender {
         }
         final int command = cell.getRelayCommand();
         if(command == RelayCell.RELAY_TRUNCATED) {
-            final int code = cell.getByte() & 0xFF;
+            final int code = (cell.cellBytesRemaining() > 0) ? cell.getByte() : Cell.ERROR_NONE;
             final String msg = CellImpl.errorToDescription(code);
             final String source = nodeToName(cell.getCircuitNode());
             if(code == Cell.ERROR_PROTOCOL) {
