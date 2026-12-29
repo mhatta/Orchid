@@ -109,10 +109,15 @@ public class ConnectionCacheImpl implements ConnectionCache, DashboardRenderable
                 }
             }
             for(ConnectionImpl c: retiredConnections) {
-                // At once: padding would keep it from ever being idle
-                c.closeIfUnused();
-                if(c.isClosed()) {
-                    retiredConnections.remove(c);
+                try {
+                    // At once: padding would keep it from ever being idle
+                    c.closeIfUnused();
+                    if(c.isClosed()) {
+                        retiredConnections.remove(c);
+                    }
+                } catch (RuntimeException e) {
+                    // It would end this periodic task
+                    logger.warn("Error closing a connection: "+ e, e);
                 }
             }
         }

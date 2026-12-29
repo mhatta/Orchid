@@ -136,6 +136,10 @@ public class CircuitNodeChooser {
             return null;
         }
         final BandwidthWeightedRouters bwr = computeWeightedBandwidths(candidates, consensus, rule);
+        if(bwr == null) {
+            // No bandwidth-weights in the consensus, as when the authorities cannot compute them
+            return null;
+        }
         return bwr.chooseRandomRouterByWeight();
     }
 

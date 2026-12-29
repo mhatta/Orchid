@@ -106,16 +106,41 @@ public class CircuitCreationTask implements Runnable {
 
     @Override
     public void run() {
-        if(circuitManager.checkDormant()) {
-            // Dormant: the task has been cancelled and does nothing more.
-            return;
+        try {
+            if(circuitManager.checkDormant()) {
+                // Dormant: the task has been cancelled and does nothing more.
+                return;
+            }
+            rebuildsThisRound.set(0);
+            expireOldCircuits();
+            expireUnusedCircuits();
+            maintainConfluxSets();
+            assignPendingStreamsToActiveCircuits();
+            checkExpiredPendingCircuits();
+            checkCircuitsForCreation();
+        } catch (RuntimeException e) {
+            /*
+             * An exception ends a periodic task for good (see
+             * ScheduledExecutorService): no circuit was built from then on,
+             * and nothing said why.
+             */
+            logger.warn("Error maintaining the circuits: "+ e, e);
         }
-        expireOldCircuits();
-        expireUnusedCircuits();
-        maintainConfluxSets();
-        assignPendingStreamsToActiveCircuits();
-        checkExpiredPendingCircuits();
-        checkCircuitsForCreation();		
+    }
+
+    /*
+     * A build that fails is followed by another at once, a few times; then
+     * run() starts the next one, within a second.  A build can fail without
+     * any wait (no relay for a position of the path), and was then repeated
+     * at once each time.
+     */
+    private final static int MAX_REBUILDS_PER_ROUND = 4;
+    private final java.util.concurrent.atomic.AtomicInteger rebuildsThisRound = new java.util.concurrent.atomic.AtomicInteger();
+
+    private void rebuildAfterFailure() {
+        if(rebuildsThisRound.incrementAndGet() <= MAX_REBUILDS_PER_ROUND) {
+            buildCircuitIfNeeded();
+        }
     }
 
     private void maintainConfluxSets() {
@@ -341,17 +366,24 @@ public class CircuitCreationTask implements Runnable {
         if(!exitBuildBackoff.mayBuild(constraint)) {
             return;
         }
-        final Router exitRouter = pathChooser.chooseExitNodeForConstraint(targets, new java.util.function.Predicate<Router>() {
+        final java.util.function.Predicate<Router> accepts = new java.util.function.Predicate<Router>() {
             public boolean test(Router r) {
                 return constraint.accepts(r);
             }
-        }, constraint.isPinned());
-        if(exitRouter == null) {
+        };
+        final List<ExitTarget> impossible = pathChooser.withoutPossibleExit(targets, accepts, constraint.isPinned());
+        if(!impossible.isEmpty()) {
             final String message = "No usable relay can be "+ constraint.describe() +" for this destination";
             logger.info(message);
-            for(ExitTarget t: targets) {
+            for(ExitTarget t: impossible) {
                 ((StreamExitRequest) t).setNoMatchingExit(message);
             }
+            targets.removeAll(impossible);
+        }
+        // Those that this exit does not serve get another circuit in the next round
+        final Router exitRouter = targets.isEmpty() ? null
+                : pathChooser.chooseExitNodeForConstraint(targets, accepts, constraint.isPinned());
+        if(exitRouter == null) {
             return;
         }
         logger.debug("Building new circuit to a constrained exit for "+ targets.size() +" pending streams");
@@ -421,7 +453,7 @@ public class CircuitCreationTask implements Runnable {
             @Override
             public void circuitBuildFailed(String reason) {
                 logger.info("Circuit build failed: "+ reason);
-                buildCircuitIfNeeded();
+                rebuildAfterFailure();
             }
 
             @Override
@@ -432,7 +464,7 @@ public class CircuitCreationTask implements Runnable {
             @Override
             public void connectionFailed(String reason) {
                 logger.info("Circuit connection failed: "+ reason);
-                buildCircuitIfNeeded();
+                rebuildAfterFailure();
             }
 
             @Override

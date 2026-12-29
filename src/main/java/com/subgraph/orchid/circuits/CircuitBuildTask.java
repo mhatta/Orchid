@@ -111,6 +111,7 @@ public class CircuitBuildTask implements Runnable {
         creationRequest.circuitBuildFailed(message);
         circuit.notifyCircuitBuildFailed();
         if(connection != null) {
+            circuit.sendDestroyIfOpen();
             connection.removeCircuit(circuit);
         }
     }

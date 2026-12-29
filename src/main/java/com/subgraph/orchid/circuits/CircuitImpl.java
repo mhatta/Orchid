@@ -498,6 +498,17 @@ public abstract class CircuitImpl implements Circuit, DashboardRenderable {
         }
     }
 
+    /*
+     * The build failed on our side of the circuit (a timeout, say): the
+     * relays that are already on it keep it until told otherwise, or until
+     * the connection to the guard ends (3.6.1).  No reason, as in Tor.
+     */
+    void sendDestroyIfOpen() {
+        if(io != null && !io.isClosed()) {
+            io.sendDestroyCell(Cell.ERROR_NONE);
+        }
+    }
+
     public void removeStream(StreamImpl stream) {
         io.removeStream(stream);
     }

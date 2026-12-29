@@ -224,4 +224,63 @@ public class CircuitPathChooserTest {
 		// None fits: null, never another exit
 		org.junit.Assert.assertNull(chooser.chooseExitNodeForConstraint(targets, r -> "JP".equals(r.getCountryCode()), false));
 	}
+
+	private static Router exitFor(final String nickname, String ip, final int... ports) {
+		final Router r = createNiceMock(Router.class);
+		expect(r.getNickname()).andStubReturn(nickname);
+		expect(r.getAddress()).andStubReturn(com.subgraph.orchid.data.IPv4Address.createFromString(ip));
+		expect(r.getCountryCode()).andStubReturn("DE");
+		expect(r.isExit()).andStubReturn(true);
+		expect(r.isRunning()).andStubReturn(true);
+		expect(r.isValid()).andStubReturn(true);
+		expect(r.hasBandwidth()).andStubReturn(true);
+		expect(r.getEstimatedBandwidth()).andStubReturn(1000);
+		expect(r.exitPolicyAccepts(org.easymock.EasyMock.anyInt())).andStubAnswer(new org.easymock.IAnswer<Boolean>() {
+			public Boolean answer() {
+				for(int p: ports) {
+					if(p == ((Integer) org.easymock.EasyMock.getCurrentArguments()[0]).intValue()) {
+						return true;
+					}
+				}
+				return false;
+			}
+		});
+		final com.subgraph.orchid.Descriptor d = createNiceMock(com.subgraph.orchid.RouterMicrodescriptor.class);
+		replay(d);
+		expect(r.getCurrentDescriptor()).andStubReturn(d);
+		expect(r.getFamilyMembers()).andStubReturn(Collections.<String>emptySet());
+		expect(r.getFamilyIds()).andStubReturn(Collections.<String>emptySet());
+		replay(r);
+		return r;
+	}
+
+	/* 3.6.1: two streams that no single exit serves failed both, and with them any other */
+	@Test
+	public void testConstrainedTargetsThatNoSingleExitServes() {
+		final Router web = exitFor("web", "20.1.0.1", 80, 443), mail = exitFor("mail", "20.2.0.1", 25);
+		final CircuitPathChooser chooser = chooser(java.util.Arrays.asList(web, mail));
+		final java.util.function.Predicate<Router> any = r -> true;
+		final java.util.List<com.subgraph.orchid.data.exitpolicy.ExitTarget> targets
+				= java.util.Arrays.asList(target(25), target(443), target(80), target(6667));
+		org.junit.Assert.assertSame(web, chooser.chooseExitNodeForConstraint(targets, any, false));
+		org.junit.Assert.assertEquals(Collections.singletonList(targets.get(3)), chooser.withoutPossibleExit(targets, any, false));
+		org.junit.Assert.assertSame(mail, chooser.chooseExitNodeForConstraint(targets.subList(0, 1), any, false));
+		org.junit.Assert.assertNull(chooser.chooseExitNodeForConstraint(targets.subList(3, 4), any, false));
+	}
+
+	/* A consensus without bandwidth-weights: the relays' bandwidths alone.  It was a NullPointerException. */
+	@Test
+	public void testAConsensusWithoutBandwidthWeights() {
+		final com.subgraph.orchid.ConsensusDocument consensus = createNiceMock(com.subgraph.orchid.ConsensusDocument.class);
+		expect(consensus.getWeightScaleParameter()).andStubReturn(10000);
+		expect(consensus.getBandwidthWeight(org.easymock.EasyMock.<String>anyObject())).andStubReturn(-1);
+		replay(consensus);
+		final Router web = exitFor("web", "20.1.0.1", 80, 443);
+		final Directory directory = createNiceMock(Directory.class);
+		expect(directory.getAllRouters()).andStubReturn(Collections.singletonList(web));
+		expect(directory.getCurrentConsensusDocument()).andStubReturn(consensus);
+		replay(directory);
+		final CircuitPathChooser chooser = CircuitPathChooser.create(new com.subgraph.orchid.config.TorConfigImpl(), directory);
+		org.junit.Assert.assertSame(web, chooser.chooseExitNodeForTargets(Collections.singletonList(target(443))));
+	}
 }

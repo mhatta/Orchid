@@ -84,9 +84,13 @@ public class CircuitPredictor implements DashboardRenderable {
 			return;
 		}
 		writer.println("[Predicted Ports] ");
-		for(int port : portsSeen.keySet()) {
+		final Map<Integer, Long> seen;
+		synchronized (portsSeen) {
+			seen = new HashMap<Integer, Long>(portsSeen);
+		}
+		for(int port : seen.keySet()) {
 			writer.write(" "+ port);
-			Long lastSeen = portsSeen.get(port);
+			Long lastSeen = seen.get(port);
 			if(lastSeen != null) {
 				long now = System.currentTimeMillis();
 				long ms = now - lastSeen;

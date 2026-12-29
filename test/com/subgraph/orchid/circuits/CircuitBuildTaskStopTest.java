@@ -201,4 +201,18 @@ public class CircuitBuildTaskStopTest {
 		new CircuitBuildTask(request, cache).run();
 		verify(request);
 	}
+
+	/* The relays keep the part that was built until they get a DESTROY (3.6.1) */
+	@Test(timeout = 20000)
+	public void testAFailedBuildIsDestroyed() throws Exception {
+		final FakeRelay relay = new FakeRelay(3);
+		final CircuitImpl circuit = CircuitExtenderTest.buildCircuit(relay);
+		circuit.sendDestroyIfOpen();
+		relay.drain();
+		assertEquals(1, java.util.Collections.frequency(relay.controlCommands, com.subgraph.orchid.Cell.DESTROY));
+		circuit.destroyCircuit();
+		circuit.sendDestroyIfOpen();
+		relay.drain();
+		assertEquals(1, java.util.Collections.frequency(relay.controlCommands, com.subgraph.orchid.Cell.DESTROY));
+	}
 }

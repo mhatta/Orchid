@@ -984,6 +984,7 @@ public class CircuitManagerImpl implements CircuitManager, DashboardRenderable {
 				failCount += 1;
 			} catch (TimeoutException e) {
 				circuit.markForClose();
+				failCount += 1;
 			}
 		}
 		throw new OpenFailedException("Retry count exceeded opening directory stream");

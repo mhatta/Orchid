@@ -169,4 +169,40 @@ public class PortWithoutExitTest {
 	private static <T> T proxy(Class<T> type, InvocationHandler handler) {
 		return type.cast(Proxy.newProxyInstance(PortWithoutExitTest.class.getClassLoader(), new Class<?>[] { type }, handler));
 	}
+
+	/* A build that fails without any wait was repeated as fast as it could be, and an exception ended the periodic task (3.6.1) */
+	@Test(timeout = 30000)
+	public void testBuildsThatFailAtOnceDoNotSpin() throws Exception {
+		final CircuitManagerImpl manager = (CircuitManagerImpl) field(client, "circuitManager");
+		final Field building = CircuitManagerImpl.class.getDeclaredField("isBuilding");
+		building.setAccessible(true);
+		building.set(manager, true);
+		final java.util.concurrent.atomic.AtomicInteger builds = new java.util.concurrent.atomic.AtomicInteger();
+		final ConnectionCache cache = proxy(ConnectionCache.class, new InvocationHandler() {
+			public Object invoke(Object proxy, Method m, Object[] args) throws Exception {
+				if(m.getName().equals("getConnectionTo")) {
+					builds.incrementAndGet();
+					throw new com.subgraph.orchid.ConnectionAbandonedException("test");
+				}
+				return none(m);
+			}
+		});
+		final Directory directory = directory(Arrays.asList(relay("DE", 1, false), relay("DE", 2, false), relay("US", 3, false), relay("FR", 4, false), relay("NL", 5, false)));
+		task = new CircuitCreationTask(client.getConfig(), directory, cache, CircuitPathChooser.create(client.getConfig(), directory), manager, null);
+		task.run();
+		Thread.sleep(1000);
+		assertTrue(builds.get() +" builds", builds.get() > 0 && builds.get() <= 10);
+	}
+
+	@Test(timeout = 30000)
+	public void testAnExceptionDoesNotEndThePeriodicTask() throws Exception {
+		final CircuitManagerImpl manager = (CircuitManagerImpl) field(client, "circuitManager");
+		final Directory broken = proxy(Directory.class, new InvocationHandler() {
+			public Object invoke(Object proxy, Method m, Object[] args) {
+				throw new IllegalStateException("test");
+			}
+		});
+		task = new CircuitCreationTask(client.getConfig(), broken, connections(), CircuitPathChooser.create(client.getConfig(), directory(Collections.<Router>emptyList())), manager, null);
+		task.run();
+	}
 }

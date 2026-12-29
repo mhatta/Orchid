@@ -318,34 +318,69 @@ public class CircuitPathChooser {
 	
 	/**
 	 * An exit for requests that all carry the same constraint
-	 * (StreamOptions, 3.5.0): among the relays it accepts, those whose
-	 * policy allows every target, chosen by bandwidth as other exits and
-	 * through ExitNodes, ExcludeExitNodes and StrictNodes.  A relay pinned
-	 * by fingerprint need not have the Exit flag, as with Tor's ExitNodes;
-	 * a country alone takes relays with the flag.  Null if none fits: the
-	 * requests must then fail rather than leave from another exit.
+	 * (StreamOptions, 3.5.0): among the relays it accepts, one of those
+	 * whose policy allows the most of the targets, chosen by bandwidth as
+	 * other exits and through ExitNodes, ExcludeExitNodes and StrictNodes.
+	 * A relay pinned by fingerprint need not have the Exit flag, as with
+	 * Tor's ExitNodes; a country alone takes relays with the flag.  Null if
+	 * none allows any target: the requests must then fail rather than leave
+	 * from another exit.
+	 *
+	 * Up to 3.6.0 it had to allow all of them: a request that no single
+	 * exit could take together with the others made them all fail.
 	 */
 	public Router chooseExitNodeForConstraint(List<ExitTarget> targets, java.util.function.Predicate<Router> constraint, boolean pinned) {
-		final List<Router> candidates = new ArrayList<Router>();
-		for(Router r: nodeChooser.getUsableRouters(true)) {
-			if(r.isBadExit() || !constraint.test(r) || (!pinned && !r.isExit())) {
-				continue;
-			}
-			boolean all = true;
+		final List<Router> best = new ArrayList<Router>();
+		int most = targets.isEmpty() ? 0 : 1;
+		for(Router r: getConstrainedExits(constraint, pinned)) {
+			int n = 0;
 			for(ExitTarget t: targets) {
-				if(!routerSupportsTarget(r, t)) {
-					all = false;
-					break;
+				if(routerSupportsTarget(r, t)) {
+					n++;
 				}
 			}
-			if(all) {
-				candidates.add(r);
+			if(n > most) {
+				best.clear();
+				most = n;
+			}
+			if(n == most) {
+				best.add(r);
 			}
 		}
-		if(candidates.isEmpty()) {
+		if(best.isEmpty()) {
 			return null;
 		}
-		return nodeChooser.chooseExitNode(candidates);
+		return nodeChooser.chooseExitNode(best);
+	}
+
+	/**
+	 * Those of the targets that no relay the constraint accepts serves.
+	 *
+	 * @since 3.6.1
+	 */
+	public List<ExitTarget> withoutPossibleExit(List<ExitTarget> targets, java.util.function.Predicate<Router> constraint, boolean pinned) {
+		final List<ExitTarget> result = new ArrayList<ExitTarget>(targets);
+		for(Router r: getConstrainedExits(constraint, pinned)) {
+			for(java.util.Iterator<ExitTarget> it = result.iterator(); it.hasNext();) {
+				if(routerSupportsTarget(r, it.next())) {
+					it.remove();
+				}
+			}
+			if(result.isEmpty()) {
+				break;
+			}
+		}
+		return result;
+	}
+
+	private List<Router> getConstrainedExits(java.util.function.Predicate<Router> constraint, boolean pinned) {
+		final List<Router> result = new ArrayList<Router>();
+		for(Router r: nodeChooser.getUsableRouters(true)) {
+			if(!r.isBadExit() && constraint.test(r) && (pinned || r.isExit())) {
+				result.add(r);
+			}
+		}
+		return nodeChooser.filterAllowedExits(result);
 	}
 
 	private List<Router> getUsableExitRouters() {
