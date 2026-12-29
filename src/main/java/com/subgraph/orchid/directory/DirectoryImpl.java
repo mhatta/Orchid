@@ -34,7 +34,6 @@ import com.subgraph.orchid.crypto.TorRandom;
 import com.subgraph.orchid.data.HexDigest;
 import com.subgraph.orchid.data.ProtocolVersions;
 import com.subgraph.orchid.data.Timestamp;
-import com.subgraph.orchid.data.RandomSet;
 import com.subgraph.orchid.directory.consensus.ConsensusDocumentImpl;
 import com.subgraph.orchid.directory.parsing.DocumentParser;
 import com.subgraph.orchid.directory.parsing.DocumentParserFactory;
@@ -56,18 +55,55 @@ public class DirectoryImpl implements Directory {
     private final DescriptorCache<RouterMicrodescriptor> microdescriptorCache;
     private final DescriptorCache<RouterDescriptor> basicDescriptorCache;
 
-    private final Map<HexDigest, RouterImpl> routersByIdentity;
-    private final Map<String, RouterImpl> routersByNickname;
-    private final RandomSet<RouterImpl> directoryCaches;
+    /*
+     * The relays of the current consensus.  A new consensus brings a new
+     * table, which replaces the old one at once: whoever reads sees all the
+     * relays of the one or of the other.  The maps used to be emptied and
+     * filled again in place, under a lock that the readers did not take;
+     * the guard selection could find its guards missing, take new ones in
+     * their place and write that to the state file.
+     */
+    private static final class RouterTable {
+        final Map<HexDigest, RouterImpl> byIdentity = new HashMap<HexDigest, RouterImpl>();
+        final Map<String, RouterImpl> byNickname = new HashMap<String, RouterImpl>();
+
+        /* Only before the table is published */
+        void add(RouterImpl router) {
+            byIdentity.put(router.getIdentityHash(), router);
+            final String name = router.getNickname();
+            if(name != null && !name.equals("Unnamed") && !byNickname.containsKey(name)) {
+                byNickname.put(name, router);
+            }
+        }
+    }
+
+    private volatile RouterTable routers = new RouterTable();
+    /* Guarded by TrustedAuthorities.getInstance(), as is consensusWaitingForCertificates */
     private final Set<ConsensusDocument.RequiredCertificate> requiredCertificates;
     private boolean haveMinimumRouterInfo;
-    private boolean needRecalculateMinimumRouterInfo;
+    private volatile boolean needRecalculateMinimumRouterInfo;
     private final EventManager consensusChangedManager;
     private final TorRandom random;
     private final static DocumentParserFactory parserFactory = new DocumentParserFactoryImpl();
 
-    private ConsensusDocument currentConsensus;
+    private volatile ConsensusDocument currentConsensus;
     private ConsensusDocument consensusWaitingForCertificates;
+    /* System.nanoTime() when it began to wait */
+    private long waitingForCertificatesSince;
+
+    /*
+     * How long a consensus may wait for the certificates that its
+     * signatures need.  No other consensus is fetched meanwhile, and what
+     * signed it is not known yet: anyone can write one whose certificates
+     * do not exist.  It used to wait for ever.
+     */
+    static final long CERTIFICATE_WAIT_MS = 2 * 60 * 1000;
+    private long certificateWaitMs = CERTIFICATE_WAIT_MS;
+
+    /* For tests */
+    void setCertificateWait(long ms) {
+        certificateWaitMs = ms;
+    }
 
     public DirectoryImpl(TorConfig config, DirectoryStore customDirectoryStore) {
         store = (customDirectoryStore == null) ? (new DirectoryStoreImpl(config)) : (customDirectoryStore);
@@ -75,9 +111,6 @@ public class DirectoryImpl implements Directory {
         stateFile = new StateFile(store);
         microdescriptorCache = createMicrodescriptorCache(store);
         basicDescriptorCache = createBasicDescriptorCache(store);	
-        routersByIdentity = new HashMap<HexDigest, RouterImpl>();
-        routersByNickname = new HashMap<String, RouterImpl>();
-        directoryCaches = new RandomSet<RouterImpl>();
         requiredCertificates = new HashSet<ConsensusDocument.RequiredCertificate>();
         consensusChangedManager = new EventManager();
         random = new TorRandom();
@@ -117,7 +150,7 @@ public class DirectoryImpl implements Directory {
 
         int routerCount = 0;
         int descriptorCount = 0;
-        for(Router r: routersByIdentity.values()) {
+        for(Router r: routers.byIdentity.values()) {
             routerCount++;
             if(!r.isDescriptorDownloadable()){
                 descriptorCount++;
@@ -137,6 +170,17 @@ public class DirectoryImpl implements Directory {
             }
             boolean useMicrodescriptors = config.getUseMicrodescriptors() != AutoBoolValue.FALSE;
             last = System.currentTimeMillis();
+            try {
+                loadFiles(useMicrodescriptors);
+            } finally {
+                // Even if a file could not be read: others wait for this
+                isLoaded = true;
+                loadLock.notifyAll();
+            }
+        }
+    }
+
+    private void loadFiles(boolean useMicrodescriptors) {
             logger.info("Loading certificates");
             loadCertificates(store.loadCacheFile(CacheFile.CERTIFICATES));
             logElapsed();
@@ -158,10 +202,6 @@ public class DirectoryImpl implements Directory {
             logger.info("loading state file");
             stateFile.parseBuffer(store.loadCacheFile(CacheFile.STATE));
             logElapsed();
-
-            isLoaded = true;
-            loadLock.notifyAll();
-        }
     }
 
     @Override
@@ -327,11 +367,14 @@ public class DirectoryImpl implements Directory {
 
     @Override
     public Set<ConsensusDocument.RequiredCertificate> getRequiredCertificates() {
-        return new HashSet<ConsensusDocument.RequiredCertificate>(requiredCertificates);
+        synchronized(TrustedAuthorities.getInstance()) {
+            return new HashSet<ConsensusDocument.RequiredCertificate>(requiredCertificates);
+        }
     }
 
     @Override
-    public void addCertificate(KeyCertificate certificate) {
+    public synchronized void addCertificate(KeyCertificate certificate) {
+        // The lock of this object before that of TrustedAuthorities, as in addConsensusDocument()
         synchronized(TrustedAuthorities.getInstance()) {
             final boolean wasRequired = removeRequiredCertificate(certificate);
             final DirectoryServer as = TrustedAuthorities.getInstance().getAuthorityServerByIdentity(certificate.getAuthorityFingerprint());
@@ -345,12 +388,13 @@ public class DirectoryImpl implements Directory {
 
                 switch(consensusWaitingForCertificates.verifySignatures()) {
                 case STATUS_FAILED:
-                    consensusWaitingForCertificates = null;
+                    dropPendingConsensus();
                     return;
 
                 case STATUS_VERIFIED:
-                    addConsensusDocument(consensusWaitingForCertificates, false);
+                    final ConsensusDocument verified = consensusWaitingForCertificates;
                     consensusWaitingForCertificates = null;
+                    addConsensusDocument(verified, false);
                     return;
 
                 case STATUS_NEED_CERTS:
@@ -358,6 +402,16 @@ public class DirectoryImpl implements Directory {
                     return;
                 }
             }
+        }
+    }
+
+    /* With the lock of TrustedAuthorities: only what the current consensus lacks is still wanted */
+    private void dropPendingConsensus() {
+        consensusWaitingForCertificates = null;
+        requiredCertificates.clear();
+        final ConsensusDocument current = currentConsensus;
+        if(current != null) {
+            requiredCertificates.addAll(current.getRequiredCertificates());
         }
     }
 
@@ -445,25 +499,26 @@ public class DirectoryImpl implements Directory {
                 return;
 
             case STATUS_NEED_CERTS:
+                dropPendingConsensus();
                 consensusWaitingForCertificates = consensus;
+                waitingForCertificatesSince = System.nanoTime();
                 requiredCertificates.addAll(consensus.getRequiredCertificates());
                 return;
 
             case STATUS_VERIFIED:
                 break;
             }
+            consensusWaitingForCertificates = null;
+            requiredCertificates.clear();
             requiredCertificates.addAll(consensus.getRequiredCertificates());
 
         }
-        final Map<HexDigest, RouterImpl> oldRouterByIdentity = new HashMap<HexDigest, RouterImpl>(routersByIdentity);
-
-        clearAll();
+        final Map<HexDigest, RouterImpl> oldRouterByIdentity = routers.byIdentity;
+        final RouterTable table = new RouterTable();
 
         for(RouterStatus status: consensus.getRouterStatusEntries()) {
             if(status.hasFlag("Running") && status.hasFlag("Valid")) {
-                final RouterImpl router = updateOrCreateRouter(status, oldRouterByIdentity);
-                addRouter(router);
-                classifyRouter(router);
+                table.add(updateOrCreateRouter(status, oldRouterByIdentity));
             }
             final Descriptor d = getDescriptorForRouterStatus(status, consensus.getFlavor() == ConsensusFlavor.MICRODESC);
             if(d != null) {
@@ -471,8 +526,10 @@ public class DirectoryImpl implements Directory {
             }
         }
 
-        logger.debug("Loaded "+ routersByIdentity.size() +" routers from consensus document");
+        logger.debug("Loaded "+ table.byIdentity.size() +" routers from consensus document");
+        routers = table;
         currentConsensus = consensus;
+        needRecalculateMinimumRouterInfo = true;
         logMissingProtocols(consensus);
 
         if(!fromCache) {
@@ -563,45 +620,6 @@ public class DirectoryImpl implements Directory {
         return router;
     }
 
-    private void clearAll() {
-        routersByIdentity.clear();
-        routersByNickname.clear();
-        directoryCaches.clear();
-    }
-
-    private void classifyRouter(RouterImpl router) {
-        if(isValidDirectoryCache(router)) {
-            directoryCaches.add(router);
-        } else {
-            directoryCaches.remove(router);
-        }
-    }
-
-    private boolean isValidDirectoryCache(RouterImpl router) {
-        // Relays publish a DirPort of 0 since Tor 0.4.6 and serve directory
-        // requests over BEGIN_DIR instead, so the DirPort is not checked.
-        if(router.hasFlag("BadDirectory")){
-            return false;
-        }
-        return router.hasFlag("V2Dir");
-    }
-
-    private void addRouter(RouterImpl router) {
-        routersByIdentity.put(router.getIdentityHash(), router);
-        addRouterByNickname(router);
-    }
-
-    private void addRouterByNickname(RouterImpl router) {
-        final String name = router.getNickname();
-        if(name == null || name.equals("Unnamed"))
-            return;
-        if(routersByNickname.containsKey(router.getNickname())) {
-            //logger.warn("Duplicate router nickname: "+ router.getNickname());
-            return;
-        }
-        routersByNickname.put(name, router);
-    }
-
     @Override
     public synchronized void addRouterMicrodescriptors(List<RouterMicrodescriptor> microdescriptors) {
         microdescriptorCache.addDescriptors(microdescriptors);
@@ -609,24 +627,24 @@ public class DirectoryImpl implements Directory {
     }
 
     @Override
-    synchronized public List<Router> getRoutersWithDownloadableDescriptors() {
+    public List<Router> getRoutersWithDownloadableDescriptors() {
         waitUntilLoaded();
-        final List<Router> routers = new ArrayList<Router>();
-        for(RouterImpl router: routersByIdentity.values()) {
+        final List<Router> downloadable = new ArrayList<Router>();
+        for(RouterImpl router: routers.byIdentity.values()) {
             if(router.isDescriptorDownloadable()){
-                routers.add(router);
+                downloadable.add(router);
             }
         }
 
-        for(int i = 0; i < routers.size(); i++) {
-            final Router a = routers.get(i);
-            final int swapIdx = random.nextInt(routers.size());
-            final Router b = routers.get(swapIdx);
-            routers.set(i, b);
-            routers.set(swapIdx, a);
+        for(int i = 0; i < downloadable.size(); i++) {
+            final Router a = downloadable.get(i);
+            final int swapIdx = random.nextInt(downloadable.size());
+            final Router b = downloadable.get(swapIdx);
+            downloadable.set(i, b);
+            downloadable.set(swapIdx, a);
         }
 
-        return routers;
+        return downloadable;
     }
 
     @Override
@@ -637,7 +655,12 @@ public class DirectoryImpl implements Directory {
     @Override
     public boolean hasPendingConsensus() {
         synchronized (TrustedAuthorities.getInstance()) {
-            return consensusWaitingForCertificates != null;	
+            if(consensusWaitingForCertificates != null
+                    && System.nanoTime() - waitingForCertificatesSince >= certificateWaitMs * 1000000L) {
+                logger.warn("The certificates that a new consensus needs could not be fetched; discarding it");
+                dropPendingConsensus();
+            }
+            return consensusWaitingForCertificates != null;
         }
     }
 
@@ -665,37 +688,33 @@ public class DirectoryImpl implements Directory {
             }
         }
         waitUntilLoaded();
-        return routersByNickname.get(name);
+        return routers.byNickname.get(name);
     }
 
     @Override
     public Router getRouterByIdentity(HexDigest identity) {
         waitUntilLoaded();
-        synchronized (routersByIdentity) {
-            return routersByIdentity.get(identity);
-        }
+        return routers.byIdentity.get(identity);
     }
 
     @Override
     public List<Router> getRouterListByNames(List<String> names) {
         waitUntilLoaded();
-        final List<Router> routers = new ArrayList<Router>();
+        final List<Router> result = new ArrayList<Router>();
         for(String n: names) {
             final Router r = getRouterByName(n);
             if(r == null){
                 throw new TorException("Could not find router named: "+ n);
             }
-            routers.add(r);
+            result.add(r);
         }
-        return routers;
+        return result;
     }
 
     @Override
     public List<Router> getAllRouters() {
         waitUntilLoaded();
-        synchronized(routersByIdentity) {
-            return new ArrayList<Router>(routersByIdentity.values());
-        }
+        return new ArrayList<Router>(routers.byIdentity.values());
     }
 
     @Override
@@ -729,7 +748,7 @@ public class DirectoryImpl implements Directory {
         final Iterator<Map.Entry<HexDigest, Long>> it = descriptorsRequestedNow.entrySet().iterator();
         while(it.hasNext()) {
             final Map.Entry<HexDigest, Long> e = it.next();
-            final RouterImpl router = routersByIdentity.get(e.getKey());
+            final RouterImpl router = routers.byIdentity.get(e.getKey());
             if(router == null || !router.isDescriptorDownloadable() || now - e.getValue() > DESCRIPTOR_REQUEST_LIFETIME) {
                 it.remove();
             } else {

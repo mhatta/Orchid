@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.subgraph.orchid.ConsensusDocument;
@@ -34,7 +35,50 @@ public class DirectoryDownloadTask implements Runnable {
     /* See DescriptorProcessor#networkChanged(). */
     void networkChanged() {
         descriptorProcessor.networkChanged();
+        consensusBackoff.reset();
+        certificateBackoff.reset();
     }
+
+    /*
+     * Pauses that double, for downloads that bring nothing new.  The caches
+     * may have no newer consensus (the authorities did not agree on one), or
+     * the clock may be hours ahead, so that no consensus is live; what
+     * arrived was then asked for again at once, some 3 MB each time, for as
+     * long as that lasted.  Tor backs off too (download_status_t).
+     */
+    static final class Backoff {
+        private final long firstMs;
+        private final long maxMs;
+        private int count;
+        private long notBefore;
+
+        Backoff(long firstMs, long maxMs) {
+            this.firstMs = firstMs;
+            this.maxMs = maxMs;
+        }
+
+        synchronized void failed() {
+            notBefore = System.nanoTime() + nextDelay() * 1000000L;
+            count++;
+        }
+
+        synchronized long nextDelay() {
+            return Math.min(firstMs << Math.min(count, 20), maxMs);
+        }
+
+        synchronized void reset() {
+            count = 0;
+        }
+
+        synchronized boolean isWaiting() {
+            return count > 0 && System.nanoTime() - notBefore < 0;
+        }
+    }
+
+    final Backoff consensusBackoff = new Backoff(10 * 1000, 30 * 60 * 1000);
+    final Backoff certificateBackoff = new Backoff(5 * 1000, 60 * 60 * 1000);
+    /* The certificates last asked for */
+    private volatile Set<ConsensusDocument.RequiredCertificate> lastRequired;
 
     private final ExecutorService executor = Threading.newPool("DirectoryDownloadTask worker");
 
@@ -67,6 +111,11 @@ public class DirectoryDownloadTask implements Runnable {
     private boolean checkRequested;
 
     void setDormant(boolean dormant) {
+            if(!dormant && isDormant()) {
+                    // The pauses are over: System.nanoTime() may stand still while a phone sleeps
+                    consensusBackoff.reset();
+                    certificateBackoff.reset();
+            }
             synchronized(sleepLock) {
                     isDormant = dormant;
                     sleepLock.notifyAll();
@@ -114,8 +163,9 @@ public class DirectoryDownloadTask implements Runnable {
             if(isStopped) {
                     return;
             }
-            executor.shutdownNow();
+            // First: whoever finds the executor shut down then knows why
             isStopped = true;
+            executor.shutdownNow();
     }
 
     boolean awaitTermination(long timeoutMillis) throws InterruptedException {
@@ -123,14 +173,15 @@ public class DirectoryDownloadTask implements Runnable {
     }
 
     public void run() {
-            directory.loadFromStore();
+            try {
+                    directory.loadFromStore();
+            } catch (RuntimeException e) {
+                    failed("Failed to load the cached directory information: "+ e, e);
+            }
             directory.waitUntilLoaded();
-            setCurrentConsensus(directory.getCurrentConsensusDocument());
             while (!isStopped) {
                     if(!isDormant()) {
-                            checkCertificates();
-                            checkConsensus();
-                            checkDescriptors();
+                            check();
                     }
                     try {
                             waitForNextCheck();
@@ -141,14 +192,59 @@ public class DirectoryDownloadTask implements Runnable {
             }
     }
 
+    /*
+     * One round.  An exception must not end the loop: nothing would be
+     * downloaded any more, and the client would stop working when the
+     * consensus expires.  A client stopped just after its start gets here
+     * with the executor shut down.
+     */
+    void check() {
+            try {
+                    updateCurrentConsensus();
+                    checkCertificates();
+                    checkConsensus();
+                    checkDescriptors();
+            } catch (RejectedExecutionException e) {
+                    if(!isStopped) {
+                            throw e;
+                    }
+            } catch (RuntimeException e) {
+                    failed("Failed to check the directory information: "+ e, e);
+            }
+    }
+
     private void checkCertificates() {
-            if (isDownloadingCertificates
-                            || directory.getRequiredCertificates().isEmpty()) {
+            if (isDownloadingCertificates) {
                     return;
             }
+            final Set<ConsensusDocument.RequiredCertificate> required = directory.getRequiredCertificates();
+            if(required.isEmpty()) {
+                    return;
+            }
+            if(!required.equals(lastRequired)) {
+                    certificateBackoff.reset();
+            }
+            if(certificateBackoff.isWaiting()) {
+                    return;
+            }
+            lastRequired = required;
 
             isDownloadingCertificates = true;
             executor.execute(new DownloadCertificatesTask());
+    }
+
+    /*
+     * The consensus that the directory uses, which has checked its
+     * signatures.  The one just downloaded used to be taken before that:
+     * whoever served it could write one that is valid for years, and no
+     * other was asked for until then.
+     */
+    private void updateCurrentConsensus() {
+            final ConsensusDocument consensus = directory.getCurrentConsensusDocument();
+            if(consensus != currentConsensus) {
+                    setCurrentConsensus(consensus);
+                    consensusBackoff.reset();
+            }
     }
 
     void setCurrentConsensus(ConsensusDocument consensus) {
@@ -185,13 +281,14 @@ public class DirectoryDownloadTask implements Runnable {
             final long i1 = fu - va;
             final long start = fu + ((i1 * 3) / 4);
             final long i2 = ((vu - start) * 7) / 8;
-            final long r = random.nextLong(i2);
+            // fresh-until may be the same as valid-until
+            final long r = (i2 > 0) ? random.nextLong(i2) : 0;
             final long download = start + r;
             return new Date(download);
     }
 
     private boolean needConsensusDownload() {
-            if(directory.hasPendingConsensus()) {
+            if(directory.hasPendingConsensus() || consensusBackoff.isWaiting()) {
                     return false;
             }
             if (currentConsensus == null || !currentConsensus.isLive()) {
@@ -202,7 +299,7 @@ public class DirectoryDownloadTask implements Runnable {
                     }
                     return true;
             }
-            return consensusDownloadTime.before(new Date());
+            return consensusDownloadTime == null || consensusDownloadTime.before(new Date());
     }
 
     private long getMilliseconds(Timestamp ts) {
@@ -257,10 +354,13 @@ public class DirectoryDownloadTask implements Runnable {
             boolean succeeded = false;
             try {
                 // A diff from the consensus we have, if the cache has one (DirCache=2)
-                final ConsensusDocument consensus = downloader.downloadCurrentConsensus(useMicrodescriptors(),
-                        directory.getCurrentConsensusDocument());
-                setCurrentConsensus(consensus);
+                final ConsensusDocument previous = directory.getCurrentConsensusDocument();
+                final ConsensusDocument consensus = downloader.downloadCurrentConsensus(useMicrodescriptors(), previous);
                 directory.addConsensusDocument(consensus, false);
+                if(directory.getCurrentConsensusDocument() == previous) {
+                    // The same one, or refused, or waiting for certificates
+                    consensusBackoff.failed();
+                }
                 succeeded = true;
             } catch (DirectoryRequestFailedException e) {
                 failed("Failed to download current consensus document: "+ e.getMessage(), null);
@@ -310,16 +410,21 @@ public class DirectoryDownloadTask implements Runnable {
         public void run() {
             boolean succeeded = false;
             try {
-                for(KeyCertificate c: downloader.downloadKeyCertificates(directory.getRequiredCertificates())) {
+                final Set<ConsensusDocument.RequiredCertificate> required = directory.getRequiredCertificates();
+                for(KeyCertificate c: downloader.downloadKeyCertificates(required)) {
                     directory.addCertificate(c);
                 }
                 directory.storeCertificates();
-                succeeded = true;
+                // Ask for more at once only if some came
+                succeeded = required.isEmpty() || !directory.getRequiredCertificates().containsAll(required);
             } catch (DirectoryRequestFailedException e) {
                 failed("Failed to download key certificates: "+ e.getMessage(), e);
             } catch (RuntimeException e) {
                 failed("Failed to download key certificates: "+ e, e);
             } finally {
+                if(!succeeded) {
+                    certificateBackoff.failed();
+                }
                 isDownloadingCertificates = false;
                 if(succeeded) {
                     requestCheck();
