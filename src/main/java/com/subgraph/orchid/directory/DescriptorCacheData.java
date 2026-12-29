@@ -2,10 +2,8 @@ package com.subgraph.orchid.directory;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import com.subgraph.orchid.Descriptor;
 import com.subgraph.orchid.data.HexDigest;
@@ -51,38 +49,31 @@ public class DescriptorCacheData <T extends Descriptor> {
 		allDescriptors.clear();
 	}
 	
-	synchronized int cleanExpired() {
-		final Set<T> expired = getExpiredSet();
-
-		if(expired.isEmpty()) {
-			return 0;
-		}
-		
-		clear();
+	/**
+	 * Drop the descriptors that no consensus has listed for a week, and
+	 * return their length in bytes.  With unlistedToo, also those that no
+	 * consensus has listed since they were loaded from the disk.
+	 */
+	synchronized int cleanExpired(boolean unlistedToo) {
+		final long now = System.currentTimeMillis();
 		int dropped = 0;
-		for(T d: allDescriptors) {
-			if(expired.contains(d)) {
+		// A copy: clear() empties the list itself
+		final List<T> all = new ArrayList<T>(allDescriptors);
+		clear();
+		for(T d: all) {
+			if(isExpired(d, now, unlistedToo)) {
 				dropped += d.getBodyLength();
 			} else {
 				addDescriptor(d);
 			}
 		}
-		
 		return dropped;
 	}
 
-	private Set<T> getExpiredSet() {
-		final long now = System.currentTimeMillis();
-		final Set<T> expired = new HashSet<T>();
-		for(T d: allDescriptors) {
-			if(isExpired(d, now)) {
-				expired.add(d);
-			}
+	private boolean isExpired(T d, long now, boolean unlistedToo) {
+		if(d.getLastListed() == 0) {
+			return unlistedToo;
 		}
-		return expired;
-	}
-
-	private boolean isExpired(T d, long now) {
-		return d.getLastListed() != 0 && d.getLastListed() < (now - EXPIRY_PERIOD);
+		return d.getLastListed() < (now - EXPIRY_PERIOD);
 	}
 }

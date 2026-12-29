@@ -148,13 +148,11 @@ public class RouterMicrodescriptorImpl implements RouterMicrodescriptor {
 	}
 
 	public boolean exitPolicyAccepts(int port) {
-		if(acceptPorts == null) {
-			return false;
+		// One line, "p accept ..." or "p reject ...", whichever is shorter (dir-spec)
+		if(rejectPorts != null) {
+			return rejectPorts.acceptsPort(port);
 		}
-		if(rejectPorts != null && !rejectPorts.acceptsPort(port)) {
-			return false;
-		}
-		return acceptPorts.acceptsPort(port);
+		return acceptPorts != null && acceptPorts.acceptsPort(port);
 	}
 
 	public HexDigest getDescriptorDigest() {

@@ -196,6 +196,10 @@ public class DirectoryImpl implements Directory {
                 logger.info("Loading microdescriptor cache");
                 microdescriptorCache.initialLoad();
             }
+            if(currentConsensus != null) {
+                // It was read before the descriptors
+                markListedDescriptors(currentConsensus);
+            }
             needRecalculateMinimumRouterInfo = true;
             logElapsed();
 
@@ -520,11 +524,8 @@ public class DirectoryImpl implements Directory {
             if(status.hasFlag("Running") && status.hasFlag("Valid")) {
                 table.add(updateOrCreateRouter(status, oldRouterByIdentity));
             }
-            final Descriptor d = getDescriptorForRouterStatus(status, consensus.getFlavor() == ConsensusFlavor.MICRODESC);
-            if(d != null) {
-                d.setLastListed(consensus.getValidAfterTime().getTime());
-            }
         }
+        markListedDescriptors(consensus);
 
         logger.debug("Loaded "+ table.byIdentity.size() +" routers from consensus document");
         routers = table;
@@ -603,12 +604,17 @@ public class DirectoryImpl implements Directory {
         }
     }
 
-    private Descriptor getDescriptorForRouterStatus(RouterStatus rs, boolean isMicrodescriptor) {
-        if(isMicrodescriptor) {
-            return microdescriptorCache.getDescriptor(rs.getMicrodescriptorDigest());
-        } else {
-            return basicDescriptorCache.getDescriptor(rs.getDescriptorDigest());
+    /* So that the cache knows which descriptors are of use no more */
+    private void markListedDescriptors(ConsensusDocument consensus) {
+        final boolean isMicrodescriptor = consensus.getFlavor() == ConsensusFlavor.MICRODESC;
+        final List<HexDigest> digests = new ArrayList<HexDigest>();
+        for(RouterStatus rs: consensus.getRouterStatusEntries()) {
+            final HexDigest digest = isMicrodescriptor ? rs.getMicrodescriptorDigest() : rs.getDescriptorDigest();
+            if(digest != null) {
+                digests.add(digest);
+            }
         }
+        (isMicrodescriptor ? microdescriptorCache : basicDescriptorCache).markListed(digests, consensus.getValidAfterTime().getTime());
     }
 
     private RouterImpl updateOrCreateRouter(RouterStatus status, Map<HexDigest, RouterImpl> knownRouters) {

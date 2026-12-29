@@ -116,4 +116,16 @@ public class RouterMicrodescriptorParserTest {
 		assertTrue(!none.exitPolicyAcceptsIPv6(443));
 		assertTrue(none.exitPolicyAccepts(443));
 	}
+
+	/* "p reject": an exit whose list of refused ports is the shorter one (3.6.1).  It was taken for no exit. */
+	@Test
+	public void testRejectSummary() {
+		final String base = "onion-key\nntor-onion-key "+ b64NoPad(filled(32, 0x40)) +"\n";
+		final RouterMicrodescriptorImpl exit = (RouterMicrodescriptorImpl) parse(base + "p reject 25,119,135-139\n").get(0);
+		assertTrue(exit.exitPolicyAccepts(443));
+		assertTrue(!exit.exitPolicyAccepts(25));
+		assertTrue(!exit.exitPolicyAccepts(137));
+		assertTrue(!((RouterMicrodescriptorImpl) parse(base + "p reject 1-65535\n").get(0)).exitPolicyAccepts(443));
+		assertTrue(!((RouterMicrodescriptorImpl) parse(base).get(0)).exitPolicyAccepts(443));
+	}
 }

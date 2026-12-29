@@ -2,7 +2,10 @@ package com.subgraph.orchid.directory;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +43,10 @@ public abstract class DescriptorCache <T extends Descriptor> {
     @GuardedBy("this")
     private boolean initiallyLoaded;
 
+    /* A consensus has marked the descriptors that it lists: see markListed() */
+    @GuardedBy("this")
+    private boolean isMarked;
+
     DescriptorCache(DirectoryStore store, CacheFile cacheFile, CacheFile journalFile) {
         this.data = new DescriptorCacheData<T>();
         this.store = store;
@@ -67,10 +74,27 @@ public abstract class DescriptorCache <T extends Descriptor> {
         return data.findByDigest(digest);
     }
 
+    /** The descriptors with these digests are listed in a consensus of the given time. */
+    synchronized void markListed(Collection<HexDigest> digests, long time) {
+        for(HexDigest digest: digests) {
+            final T d = data.findByDigest(digest);
+            if(d != null) {
+                d.setLastListed(time);
+            }
+        }
+        if(initiallyLoaded) {
+            isMarked = true;
+        }
+    }
+
     public synchronized void addDescriptors(List<T> descriptors) {
         final List<T> journalDescriptors = new ArrayList<T>();
         int duplicateCount = 0;
         for(T d: descriptors) {
+            if(d.getLastListed() == 0) {
+                // Asked for because a consensus lists it
+                d.setLastListed(System.currentTimeMillis());
+            }
             if(data.addDescriptor(d)) {
                 if(d.getCacheLocation() == Descriptor.CacheLocation.NOT_CACHED) {
                     journalLength += d.getBodyLength();
@@ -168,17 +192,22 @@ public abstract class DescriptorCache <T extends Descriptor> {
     private ScheduledFuture<?> startRebuildTask() {
         return rebuildExecutor.scheduleAtFixedRate(new Runnable() {
             public void run() {
-                maybeRebuildCache();
+                try {
+                    maybeRebuildCache();
+                } catch (RuntimeException e) {
+                    // An exception would end the periodic task
+                    logger.warn("Failed to clean the descriptor cache: "+ e, e);
+                }
             }
         }, 5, 30, TimeUnit.MINUTES);
     }
 
-    private synchronized void maybeRebuildCache() {
+    synchronized void maybeRebuildCache() {
         if(!initiallyLoaded) {
             return;
         }
 
-        droppedBytes += data.cleanExpired();
+        droppedBytes += data.cleanExpired(isMarked);
 
         if(!shouldRebuildCache()) {
             return;
@@ -204,6 +233,17 @@ public abstract class DescriptorCache <T extends Descriptor> {
             store.writeDocumentList(cacheFile, data.getAllDescriptors());
             store.removeCacheFile(journalFile);
         }
+        // The files do not say when a descriptor was last listed
+        final Map<HexDigest, Long> lastListed = new HashMap<HexDigest, Long>();
+        for(T d: data.getAllDescriptors()) {
+            lastListed.put(d.getDescriptorDigest(), d.getLastListed());
+        }
         reloadCache();
+        for(T d: data.getAllDescriptors()) {
+            final Long time = lastListed.get(d.getDescriptorDigest());
+            if(time != null) {
+                d.setLastListed(time);
+            }
+        }
     }
 }
