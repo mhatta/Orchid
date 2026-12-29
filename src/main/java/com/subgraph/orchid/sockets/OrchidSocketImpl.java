@@ -26,6 +26,9 @@ public class OrchidSocketImpl extends SocketImpl {
 
 	private Lock streamLock = Threading.lock("stream");
 	private Stream stream;
+	/* Both under streamLock: a thread in openExitStreamTo(), which close() interrupts */
+	private Thread connecting;
+	private boolean closed;
 	
 	OrchidSocketImpl(TorClient torClient) {
 		this(torClient, (String) null);
@@ -149,15 +152,59 @@ public class OrchidSocketImpl extends SocketImpl {
 		// Try to avoid holding the stream lock here whilst calling into torclient to avoid accidental inversions.
 
 		streamLock.lock();
-		stream = this.stream;
-		streamLock.unlock();
-
-		if (stream != null)
-			throw new SocketException("Already connected");
+		try {
+			if (closed)
+				throw new SocketException("Socket closed");
+			if (this.stream != null || connecting != null)
+				throw new SocketException("Already connected");
+			connecting = Thread.currentThread();
+		} finally {
+			streamLock.unlock();
+		}
 
 		try {
+			stream = openStream(host, port, timeout);
+		} catch (IOException e) {
+			if (doneConnecting(null))
+				throw new SocketException("Socket closed");
+			throw e;
+		} catch (RuntimeException e) {
+			doneConnecting(null);
+			throw e;
+		}
+
+		if (doneConnecting(stream)) {
+			stream.close();
+			throw new SocketException("Socket closed");
+		}
+		stream.setReadTimeout(readTimeout);
+	}
+
+	/*
+	 * True if the socket was closed while it was connecting, which is how
+	 * HTTP clients cancel a request.  The stream was kept then, by a socket
+	 * that nobody would close again, until the server ended it (3.6.1).
+	 */
+	private boolean doneConnecting(Stream opened) {
+		streamLock.lock();
+		try {
+			connecting = null;
+			if (closed) {
+				// close() interrupted this thread: nobody else is to see that
+				Thread.interrupted();
+				return true;
+			}
+			this.stream = opened;
+			return false;
+		} finally {
+			streamLock.unlock();
+		}
+	}
+
+	private Stream openStream(String host, int port, int timeout) throws IOException {
+		try {
 			// The connect() timeout, if given, replaces the options' own
-			stream = torClient.openExitStreamTo(host, port,
+			return torClient.openExitStreamTo(host, port,
 					(timeout > 0) ? options.toBuilder().timeoutMillis(timeout).build() : options);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -172,17 +219,6 @@ public class OrchidSocketImpl extends SocketImpl {
 			final ConnectException ce = new ConnectException(e.getMessage());
 			ce.initCause(e);
 			throw ce;
-		}
-
-		streamLock.lock();
-		if (this.stream != null) {
-			// Raced with another concurrent call.
-			streamLock.unlock();
-			stream.close();
-		} else {
-			this.stream = stream;
-			streamLock.unlock();
-			stream.setReadTimeout(readTimeout);
 		}
 	}
 
@@ -233,6 +269,9 @@ public class OrchidSocketImpl extends SocketImpl {
 		streamLock.lock();
 		toClose = this.stream;
 		this.stream = null;
+		closed = true;
+		if (connecting != null)
+			connecting.interrupt();
 		streamLock.unlock();
 		if (toClose != null)
 			toClose.close();
