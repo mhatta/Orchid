@@ -148,4 +148,21 @@ public class ConsensusUpdateTest {
 		assertSame(good, directory.getCurrentConsensusDocument());
 		directory.close();
 	}
+
+	/* Started while the authorities make no new consensus: Tor works with one that expired within a day */
+	@Test
+	public void testAConsensusThatHasJustExpiredWillDo() throws Exception {
+		final DirectoryImpl directory = directory();
+		final RouterStatus s = createNiceMock(RouterStatus.class);
+		expect(s.hasFlag(EasyMockStrings.any())).andStubReturn(true);
+		expect(s.getIdentity()).andStubReturn(digest(1));
+		expect(s.getNickname()).andStubReturn("relay");
+		// Too new to be asked for, which counts as known
+		expect(s.getPublicationTime()).andStubReturn(new Timestamp(new Date()));
+		replay(s);
+		assertFalse(directory.haveMinimumRouterInfo());
+		directory.addConsensusDocument(verified(Collections.singletonList(s), System.currentTimeMillis() - 10 * HOUR), true);
+		assertTrue(directory.haveMinimumRouterInfo());
+		directory.close();
+	}
 }

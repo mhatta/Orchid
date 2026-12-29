@@ -16,6 +16,7 @@ import com.subgraph.orchid.Router;
 import com.subgraph.orchid.TorConfig;
 import com.subgraph.orchid.TorConfig.AutoBoolValue;
 import com.subgraph.orchid.data.HexDigest;
+import com.subgraph.orchid.directory.DirectoryImpl;
 
 public class DescriptorProcessor {
 	private final static int MAX_DL_PER_REQUEST = 96;
@@ -200,7 +201,7 @@ public class DescriptorProcessor {
 
 	synchronized List< List<HexDigest> > getDescriptorDigestsToDownload() {
 		final ConsensusDocument consensus = directory.getCurrentConsensusDocument();
-		if(consensus == null || !consensus.isLive()) {
+		if(consensus == null || !DirectoryImpl.isReasonablyLive(consensus, clock.now())) {
 			return Collections.emptyList();
 		}
 		final List<Router> downloadables = getEligible(directory.getRoutersWithDownloadableDescriptors());

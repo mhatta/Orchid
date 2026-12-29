@@ -19,6 +19,7 @@ import com.subgraph.orchid.Directory;
 import com.subgraph.orchid.Router;
 import com.subgraph.orchid.config.TorConfigImpl;
 import com.subgraph.orchid.data.HexDigest;
+import com.subgraph.orchid.data.Timestamp;
 
 /*
  * M7: a missing descriptor that a circuit waits for is downloaded at once,
@@ -59,12 +60,19 @@ public class DescriptorProcessorTest {
 		});
 	}
 
+	private long validUntilFromNow = 2 * 60 * 60 * 1000L;
+
 	@Before
 	public void setUp() {
 		final ConsensusDocument consensus = (ConsensusDocument) Proxy.newProxyInstance(ConsensusDocument.class.getClassLoader(),
 				new Class<?>[] { ConsensusDocument.class }, new InvocationHandler() {
 					public Object invoke(Object proxy, Method m, Object[] args) {
-						return m.getName().equals("isLive") ? Boolean.TRUE : null;
+						if(m.getName().equals("getValidAfterTime")) {
+							return new Timestamp(new java.util.Date(time.get() + validUntilFromNow - 3 * 60 * 60 * 1000L));
+						} else if(m.getName().equals("getValidUntilTime")) {
+							return new Timestamp(new java.util.Date(time.get() + validUntilFromNow));
+						}
+						return null;
 					}
 				});
 		final Directory directory = (Directory) Proxy.newProxyInstance(Directory.class.getClassLoader(),
@@ -222,6 +230,19 @@ public class DescriptorProcessorTest {
 		assertEquals(3, requested());
 		time.addAndGet(5 * SECOND);
 		requestedNow.add(digest(9, 0));
+		assertEquals(0, requested());
+	}
+
+	/* As Tor: for a day after the end of its time, a consensus will do (3.6.1) */
+	@Test
+	public void testAConsensusThatHasJustExpired() {
+		validUntilFromNow = -23 * 60 * 60 * 1000L;
+		assertEquals(3, requested());
+	}
+
+	@Test
+	public void testAConsensusThatExpiredLongAgo() {
+		validUntilFromNow = -25 * 60 * 60 * 1000L;
 		assertEquals(0, requested());
 	}
 }

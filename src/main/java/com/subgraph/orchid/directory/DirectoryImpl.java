@@ -142,7 +142,7 @@ public class DirectoryImpl implements Directory {
     }
 
     private synchronized void checkMinimumRouterInfo() {
-        if(currentConsensus == null || !currentConsensus.isLive()) {
+        if(currentConsensus == null || !isReasonablyLive(currentConsensus, System.currentTimeMillis())) {
             needRecalculateMinimumRouterInfo = true;
             haveMinimumRouterInfo = false;
             return;
@@ -452,7 +452,10 @@ public class DirectoryImpl implements Directory {
      * How far outside its validity period a consensus may still be used, as
      * in Tor (REASONABLY_LIVE_TIME): a client whose consensus has just
      * expired, or whose clock is a little off, keeps working while it
-     * fetches a new one.
+     * fetches a new one.  Since 3.6.1 it also starts to work: up to 3.6.0
+     * no circuit was built, and no descriptor fetched, after a start with a
+     * consensus that is not live, so that Orchid was of no use while the
+     * authorities made no new one, or with a clock three hours ahead.
      */
     final static long REASONABLY_LIVE_TIME = 24 * 60 * 60 * 1000L;
 
@@ -461,7 +464,7 @@ public class DirectoryImpl implements Directory {
      * no more than {@link #REASONABLY_LIVE_TIME} after its valid-until time
      * and no more than that before its valid-after time.
      */
-    static boolean isReasonablyLive(ConsensusDocument consensus, long now) {
+    public static boolean isReasonablyLive(ConsensusDocument consensus, long now) {
         final Timestamp validAfter = consensus.getValidAfterTime();
         final Timestamp validUntil = consensus.getValidUntilTime();
         if(validAfter == null || validUntil == null) {
